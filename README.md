@@ -27,6 +27,18 @@ CGO_ENABLED=0 go build -o bstaq-note-app .
 ./bstaq-note-app
 ```
 
+## Source layout
+
+| Location | Responsibility |
+| --- | --- |
+| [main.go](main.go) | Executable entry point, CLI commands, startup and graceful shutdown |
+| [pkg/api](pkg/api) | HTTP routing, authentication at the request boundary, JSON and status codes. The [browser assets](pkg/api/web) sit beside [their embed declaration](pkg/api/ui.go). |
+| [pkg/db](pkg/db) | SQLite schema, migrations, provisioning and transactions. Note mutations evaluate permissions and leases in the same transaction as the write. |
+| [pkg/models](pkg/models) | Shared identities, identifiers, notes, team grants, token types and domain validation |
+| [internal/desktop](internal/desktop) | OS-specific default browser launch |
+
+The Go integration tests in `pkg/db` exercise the HTTP API against a real SQLite store. Their clock and connection-pool accessors exist only in test builds.
+
 ## Optional CLI and HTTP walkthrough
 
 In that checkout, run the following in a Bash shell. The example uses a fresh, private directory. Keep this shell open for the HTTP examples below. With a release download, set `binary` to the absolute path of the executable and grant execute permission on Linux or macOS.
