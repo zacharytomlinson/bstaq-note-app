@@ -105,14 +105,13 @@ func validDomain(s string) bool {
 	return true
 }
 
-func openStore(ctx context.Context, path, domain string, lease time.Duration) (*Store, error) {
-	if domain != "" && !validDomain(domain) {
-		return nil, errors.New("provide a valid ASCII organization domain")
+func openStore(ctx context.Context, path string, domain *string, lease time.Duration) (*Store, error) {
+	if domain != nil && !validDomain(*domain) {
+		return nil, configError("provide a valid ASCII organization domain")
 	}
 	if lease <= 0 {
-		return nil, errors.New("lease duration must be positive")
+		return nil, configError("lease duration must be positive")
 	}
-	domain = strings.ToLower(domain)
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -159,14 +158,14 @@ func openStore(ctx context.Context, path, domain string, lease time.Duration) (*
 			}
 		case 2:
 		default:
-			return fmt.Errorf("unsupported database schema version %d", version)
+			return configError(fmt.Sprintf("unsupported database schema version %d", version))
 		}
 		if version < 2 {
 			if err := tx.Exec("PRAGMA user_version=2").Error; err != nil {
 				return err
 			}
 		}
-		if domain == "" {
+		if domain == nil {
 			return nil
 		}
 		org, err := organization(tx)
@@ -174,9 +173,9 @@ func openStore(ctx context.Context, path, domain string, lease time.Duration) (*
 			return err
 		}
 		if org == nil {
-			return tx.Create(&Organization{ID: 1, Domain: domain}).Error
+			return tx.Create(&Organization{ID: 1, Domain: strings.ToLower(*domain)}).Error
 		}
-		if org.Domain != domain {
+		if !strings.EqualFold(org.Domain, *domain) {
 			return errDomainConflict
 		}
 		return nil

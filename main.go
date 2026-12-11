@@ -18,7 +18,8 @@ import (
 func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("bstaq-note-app", flag.ContinueOnError)
 	path := flags.String("db", "", "SQLite database file")
-	domain := flags.String("domain", "", "organization email domain (preconfigure or check)")
+	var domain *string
+	flags.Func("domain", "organization email domain (preconfigure or check)", func(value string) error { domain = &value; return nil })
 	lease := flags.Duration("lease", 15*time.Minute, "editing lease duration")
 	addr := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	flags.Usage = func() {
@@ -54,9 +55,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	arity := map[string]int{"init": 1, "serve": 1, "user-create": 2, "user-rotate": 2, "team-create": 2, "member-add": 3, "member-remove": 3}
 	if len(args) != arity[args[0]] {
-		return errors.New("unknown command or incorrect arguments (see -help)")
+		return configError("unknown command or incorrect arguments (see -help)")
 	}
-	s, err := openStore(ctx, *path, *domain, *lease)
+	s, err := openStore(ctx, *path, domain, *lease)
 	if err != nil {
 		return err
 	}
@@ -153,7 +154,27 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, operatorDiagnostic(err))
 		os.Exit(1)
+	}
+}
+
+// Only these messages are written verbatim. Driver and OS errors may contain
+// paths, bound values or other user-controlled text.
+type configError string
+
+func (e configError) Error() string { return string(e) }
+func operatorDiagnostic(err error) string {
+	var cfg configError
+	var errno syscall.Errno
+	switch {
+	case errors.As(err, &cfg):
+		return cfg.Error()
+	case errors.Is(err, errDomainConflict), errors.Is(err, errConflict), errors.Is(err, errMissing), errors.Is(err, errInput):
+		return err.Error()
+	case errors.As(err, &errno):
+		return "Operating system: " + errno.Error()
+	default:
+		return failureDescription(err)
 	}
 }

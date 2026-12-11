@@ -40,12 +40,14 @@ def driver(path, method="GET", data=None):
 
 
 class Browser:
-    def __init__(self, stack, url):
+    def __init__(self, stack, url=None):
         caps = {"browserName": "chrome", "goog:chromeOptions": {"args": ["--headless=new", "--disable-dev-shm-usage", "--window-size=1280,960"]}}
         result = driver("/session", "POST", {"capabilities": {"alwaysMatch": caps}})
         self.path = "/session/" + result["sessionId"]
         stack.callback(driver, self.path, "DELETE")
-        driver(self.path + "/url", "POST", {"url": url})
+        self.profile = result["capabilities"]["chrome"]["userDataDir"]
+        if url:
+            driver(self.path + "/url", "POST", {"url": url})
 
     def js(self, source, *args):
         return driver(self.path + "/execute/sync", "POST", {"script": source, "args": args})
@@ -115,19 +117,23 @@ def check_drain(proc, base, bearer):
 def exercise(executable):
     with TemporaryDirectory() as directory, ExitStack() as stack:
         root = Path(directory)
-        # Capture the desktop handoff without sending the setup fragment to a log.
-        launcher = root / "xdg-open"
-        launcher.write_text('#!/bin/sh\nprintf "%s" "$1" > "$LAUNCH_FILE"\nexit 1\n')
-        launcher.chmod(0o700)
-        capture = root / "target"
-        env = dict(os.environ, PATH=directory+":"+os.environ["PATH"], XDG_CONFIG_HOME=directory, LAUNCH_FILE=str(capture))
-        proc = start(stack, [executable], cwd=root, env=env)
-        target = wait(capture.read_text, "zero-argument browser handoff")
-        base, marker, code = target.partition("#setup=")
-        assert marker and code and base.startswith("http://127.0.0.1:")
         start(stack, ["chromedriver", "--port=9515"], stdout=subprocess.DEVNULL)
         wait(lambda: driver("/status")["ready"], "ChromeDriver")
-        admin = Browser(stack, target)
+        admin = Browser(stack)
+        # Configure xdg-open's browser for the isolated desktop. Chrome opens
+        # the URL in the existing administrator profile, where WebDriver can observe it.
+        browser = root / "default-browser"
+        browser.write_text('#!/bin/sh\nexec google-chrome --headless=new --user-data-dir="$PROFILE" "$@"\n')
+        browser.chmod(0o700)
+        env = dict(os.environ, BROWSER=str(browser), PROFILE=admin.profile, XDG_CONFIG_HOME=directory,
+                   XDG_CURRENT_DESKTOP="generic", DISPLAY="", WAYLAND_DISPLAY="", DESKTOP_SESSION="")
+        before = set(driver(admin.path + "/window/handles"))
+        proc = start(stack, [executable], cwd=root, env=env)
+        tabs = wait(lambda: set(driver(admin.path + "/window/handles")) - before, "xdg-open to open the UI in Chrome")
+        driver(admin.path + "/window", "POST", {"handle": tabs.pop()})
+        admin.ready("#firstEmail")
+        base = admin.js("return location.origin") + "/"
+        assert base.startswith("http://127.0.0.1:") and admin.js("return document.querySelector('#codeLabel').hidden")
         admin.fill("#domain", "example.org")
         admin.fill("#firstEmail", "admin@example.org")
         admin.click("#setupForm button")

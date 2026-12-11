@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -151,13 +152,7 @@ func writeError(w http.ResponseWriter, err error) {
 		status, code = 503, "unavailable"
 	}
 	if status >= 500 {
-		// Error strings may include bound SQL data, paths or request text.
-		var dbErr *sqlite3.Error
-		if errors.As(err, &dbErr) {
-			log.Printf("HTTP %d: database error %d", status, dbErr.ExtendedCode())
-		} else {
-			log.Printf("HTTP %d: operation failed (%T)", status, err)
-		}
+		log.Printf("HTTP %d: %s", status, failureDescription(err))
 	}
 	jsonResponse(w, status, struct {
 		Error string `json:"error"`
@@ -182,4 +177,12 @@ func (a *API) teams(w http.ResponseWriter, r *http.Request, _ Identity) error {
 	}
 	jsonResponse(w, 200, teams)
 	return nil
+}
+
+func failureDescription(err error) string {
+	var dbErr *sqlite3.Error
+	if errors.As(err, &dbErr) {
+		return fmt.Sprintf("database error %d", dbErr.ExtendedCode())
+	}
+	return fmt.Sprintf("operation failed (%T)", err)
 }

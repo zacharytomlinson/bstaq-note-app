@@ -95,7 +95,7 @@ func TestMigrateVersionOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	s, err := openStore(t.Context(), path, "", time.Minute)
+	s, err := openStore(t.Context(), path, nil, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

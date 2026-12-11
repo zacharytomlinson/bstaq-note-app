@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"runtime"
 	"slices"
 	"strings"
@@ -23,7 +24,7 @@ func TestDomainRotationAndStorage(t *testing.T) {
 			t.Fatalf("%q: %v", email, err)
 		}
 	}
-	if other, err := openStore(t.Context(), f.path, "other.org", time.Minute); err == nil {
+	if other, err := openStore(t.Context(), f.path, new("other.org"), time.Minute); err == nil {
 		other.pool.Close()
 		t.Fatal("conflicting startup succeeded")
 	}
@@ -152,8 +153,15 @@ func TestInvalidInputAndRollback(t *testing.T) {
 	if err := f.s.db.Exec("CREATE TRIGGER reject_note BEFORE UPDATE ON notes BEGIN SELECT RAISE(ABORT,'private diagnostic'); END").Error; err != nil {
 		t.Fatal(err)
 	}
+	var diagnostic bytes.Buffer
+	originalLog := log.Writer()
+	t.Cleanup(func() { log.SetOutput(originalLog) })
+	log.SetOutput(&diagnostic)
 	if r := f.call(t, 500, "PUT", "/notes/1", alice, lease.Token, `{"title":"rejected","content":"change"}`); strings.Contains(r, "diagnostic") {
 		t.Fatal("storage error leaked")
+	}
+	if !strings.Contains(diagnostic.String(), "HTTP 500: database error") || strings.Contains(diagnostic.String(), "private diagnostic") {
+		t.Fatal("unexpected failure diagnostic")
 	}
 	if r := f.call(t, 200, "GET", "/notes/1", alice, "", ""); r != initial {
 		t.Fatal("failed update altered note")
@@ -165,7 +173,7 @@ func TestSimultaneousAcquisition(t *testing.T) {
 	alice := f.user(t, "alice")
 	f.call(t, 201, "POST", "/notes", alice, "", noteBody)
 	f.call(t, 201, "POST", "/notes", alice, "", noteBody)
-	second, err := openStore(t.Context(), f.path, "example.org", f.s.lease)
+	second, err := openStore(t.Context(), f.path, new("example.org"), f.s.lease)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +242,7 @@ func TestBusyDatabase(t *testing.T) {
 	f := newFixture(t)
 	alice := f.user(t, "alice")
 	f.call(t, 201, "POST", "/notes", alice, "", noteBody)
-	other, err := openStore(t.Context(), f.path, "example.org", f.s.lease)
+	other, err := openStore(t.Context(), f.path, new("example.org"), f.s.lease)
 	if err != nil {
 		t.Fatal(err)
 	}

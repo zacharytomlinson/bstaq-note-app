@@ -28,7 +28,7 @@ func newFixture(t *testing.T) *fixture {
 }
 func (f *fixture) open(t *testing.T) {
 	t.Helper()
-	s, err := openStore(t.Context(), f.path, "example.org", 15*time.Minute)
+	s, err := openStore(t.Context(), f.path, new("example.org"), 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
