@@ -15,6 +15,8 @@ func serveAsset(w http.ResponseWriter, r *http.Request) bool {
 		name, mime = "index.html", "text/html; charset=utf-8"
 	case "/app.js":
 		name, mime = "app.js", "text/javascript; charset=utf-8"
+	case "/admin.js":
+		name, mime = "admin.js", "text/javascript; charset=utf-8"
 	case "/style.css":
 		name, mime = "style.css", "text/css; charset=utf-8"
 	default:

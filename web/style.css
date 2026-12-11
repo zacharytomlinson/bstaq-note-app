@@ -154,7 +154,7 @@ h2 {
   border-radius: 8px;
 }
 
-.gate p,small,#metadata,#expiry,.empty p,#memberOf,.pager span {
+.gate p,small,#metadata,#expiry,.empty p,.pager span {
   color: var(--muted);
 }
 
@@ -301,23 +301,100 @@ article {
 }
 
 .management {
-  max-width: 1000px;
-  margin: 3rem auto;
-  padding: 0 1.5rem;
+  max-width: 1160px;
+  margin: clamp(1.5rem, 5vh, 4rem) auto;
+  padding: 0 clamp(1rem, 3vw, 3rem);
 }
-
-.adminGrid {
+.admin-heading, .sheet-heading, .profile-heading, .credential-row, .relation-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.admin-heading { margin-bottom: 1.4rem; flex-wrap: wrap; }
+.admin-heading h1, .management h2, .management h3, .profile-heading p { margin: 0; }
+#orgDomain, .empty-message, #profileEmail { color: var(--muted); }
+.admin-layout {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
+  grid-template-columns: minmax(148px, 20%) minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  overflow: hidden;
 }
-
-hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-  margin: 1.5rem 0;
+.directory-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: .3rem;
+  margin: 0;
+  padding: 1.1rem .7rem;
+  background: #edf2eb;
+  border-right: 1px solid var(--line);
 }
-
+.directory-nav button {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  padding: .65rem .8rem;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 1rem;
+  border-color: transparent;
+  text-align: left;
+}
+.directory-nav button[aria-current="page"] { background: #d5e5d9; color: var(--green); }
+.object-icon { width: 1.1rem; height: 1.1rem; position: relative; flex-shrink: 0; }
+.person::before, .person::after, .group::before, .group::after {
+  content: ""; position: absolute; background: currentColor;
+}
+.person::before, .group::before { width: 6px; height: 6px; left: 5px; top: 1px; border-radius: 50%; }
+.person::after, .group::after { width: 12px; height: 6px; left: 2px; top: 9px; border-radius: 6px 6px 2px 2px; }
+.group::before, .group::after { transform: translateX(-2px); box-shadow: 5px 0 0 currentColor; }
+.admin-sheet { padding: clamp(1.15rem, 3vw, 2.25rem); min-height: 360px; min-width: 0; }
+.management h2 { font: 500 clamp(1.7rem, 3vw, 2.2rem)/1.18 Baskervville, Georgia, serif; overflow-wrap: anywhere; }
+.management h3 { font-size: 1.02rem; font-weight: 650; }
+.sheet-heading { margin-bottom: 1rem; }
+.directory-rows { border-top: 1px solid var(--line); }
+.directory-entry {
+  display: flex; align-items: center; gap: .85rem; width: 100%;
+  padding: .85rem .4rem; border: 0; border-bottom: 1px solid var(--line);
+  border-radius: 0; text-align: left;
+}
+.directory-entry::after { content: "›"; color: var(--muted); font-size: 1.25rem; }
+.entry-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.entry-label small { display: block; margin-top: .15rem; color: var(--muted); }
+.object-tile, .profile-icon {
+  display: grid; place-items: center; flex-shrink: 0;
+  background: #e2ede4; color: #245143; font-weight: 650; border-radius: 9px;
+}
+.object-tile { width: 2.5rem; height: 2.5rem; }
+.profile-icon { width: 3.5rem; height: 3.5rem; font-size: 1.4rem; }
+.role { background: #eef1ec; padding: .15rem .55rem; border-radius: 1rem; font-size: .77rem; white-space: nowrap; }
+.role.is-admin { background: #dcecdf; color: var(--green); }
+.back-link { padding: .25rem 0; margin-bottom: 1.2rem; border: 0; color: var(--green); }
+.profile-heading { justify-content: flex-start; }
+.profile-heading > div { min-width: 0; }
+.profile-heading p { overflow-wrap: anywhere; }
+.profile-heading .role { margin-left: auto; }
+.profile-section { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.relation-list { list-style: none; padding: 0; margin: .7rem 0; }
+.relation-list li { padding: .55rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.relation-list button { font-size: .82rem; }
+.empty-message { margin: .7rem 0; }
+.inline-form { display: flex; flex-wrap: wrap; gap: .7rem; align-items: flex-end; margin-top: 1rem; }
+.inline-form label { margin: 0; flex: 1 1 12rem; }
+.inline-form button { min-height: 2.55rem; }
+.create-form { max-width: 32rem; margin-top: 1.25rem; }
+@media (max-width: 650px) {
+  .admin-layout { grid-template-columns: minmax(0, 1fr); }
+  .directory-nav { flex-direction: row; border: 0; border-bottom: 1px solid var(--line); padding: .5rem; }
+  .directory-nav button { justify-content: center; flex: 1; }
+  .profile-heading { flex-wrap: wrap; }
+  .directory-entry { gap: .5rem; }
+}
 dialog {
   max-width: min(94vw,460px);
   color: var(--ink);
@@ -348,7 +425,7 @@ dialog::backdrop {
   .account {
     flex-wrap: wrap;
   }
-  .notebook,.adminGrid {
+  .notebook {
     grid-template-columns: 1fr;
   }
   aside {

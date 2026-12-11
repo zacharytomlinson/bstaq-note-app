@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const pageSize = 20;
 const date = value => new Date(value).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"short"});
 let bearer = null, me = null, teams = [], selected = null, editing = null;
-let offset = 0, userOffset = 0, busy = false;
+let offset = 0, busy = false;
 const setupKey = new URLSearchParams(location.hash.slice(1)).get("setup");
 if (location.hash) history.replaceState(null, "", location.pathname);
 
@@ -83,7 +83,7 @@ async function loadTeams() {
   teams = await api("/teams");
   const items = teams.map(t => [numberID(t.id), t.name]);
   options("filterTeam", [["","All teams"], ...items]);
-  for (const select of ["memberTeam","shareTeam"]) options(select, items);
+  options("shareTeam", items);
 }
 async function signIn(email, token) {
   let identity;
@@ -239,48 +239,7 @@ submit("shareForm",async () => {
   await shares(); message("Sharing updated.");
 });
 
-async function memberships() {
-  const email=$("userSelect").value;
-  const joined=email ? await api("/admin/memberships?"+new URLSearchParams({email})) : [];
-  $("memberOf").textContent=email ? email+" · "+(joined.map(t=>t.name).join(", ") || "No team memberships") : "Select a user.";
-  $("rotate").disabled=!email;
-  for(const id of ["addMember","removeMember"]) $(id).disabled=!email || !teams.length;
-}
-async function users() {
-  const items=await api("/admin/users?"+new URLSearchParams({offset:userOffset,limit:pageSize}));
-  options("userSelect",items.map(u=>[u.email,u.email+(u.admin?" · Admin":"")]));
-  $("usersPrev").disabled=userOffset===0;
-  $("usersNext").disabled=items.length<pageSize || userOffset>=100000;
-  await memberships();
-}
-click("toAdmin",async () => {screen("admin"); await loadTeams(); await users();});
 click("toNotes",async () => {screen("notebook"); detail(null); await loadTeams(); await list();});
-click("usersPrev",async () => {userOffset-=pageSize; await users();});
-click("usersNext",async () => {userOffset+=pageSize; await users();});
-change("userSelect",memberships);
-submit("userForm",async () => {
-  const email=$("userEmail").value, admin=$("makeAdmin").checked;
-  const result=await api("/admin/users","POST",{email,admin});
-  issue(email,result.credential); $("userForm").reset(); userOffset=0; await users();
-});
-click("rotate",async () => {
-  const email=$("userSelect").value;
-  if (!confirm("Replace the current credential for "+email+"?")) return;
-  const result=await api("/admin/credentials/rotate","POST",{email});
-  if (email===me.email) bearer=result.credential;
-  issue(email,result.credential);
-});
-submit("teamForm",async () => {
-  const team=await api("/admin/teams","POST",{name:$("teamName").value});
-  $("teamForm").reset(); await loadTeams(); $("memberTeam").value=team.id;
-  await memberships(); message("Team created.");
-});
-for (const [id,method] of [["addMember","PUT"],["removeMember","DELETE"]]) {
-  click(id,async () => {
-    await api("/admin/teams/"+$("memberTeam").value+"/members",method,{email:$("userSelect").value});
-    await memberships(); message("Membership updated.");
-  });
-}
 click("signout",() => location.replace("/"));
 act(async () => {
   screen("gate");

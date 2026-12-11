@@ -32,7 +32,7 @@ func (a *API) users(w http.ResponseWriter, r *http.Request, _ Identity) error {
 		return errInput
 	}
 	for key := range q {
-		if key != "limit" && key != "offset" {
+		if key != "limit" && key != "offset" && key != "team_id" {
 			return errInput
 		}
 	}
@@ -41,7 +41,11 @@ func (a *API) users(w http.ResponseWriter, r *http.Request, _ Identity) error {
 		return err
 	}
 	users := []Identity{}
-	err = a.s.db.WithContext(r.Context()).Model(&User{}).Select("id", "email", "admin").Order("id").Limit(page.Limit).Offset(page.Offset).Find(&users).Error
+	query := a.s.db.WithContext(r.Context()).Model(&User{}).Select("users.id", "users.email", "users.admin")
+	if page.Team != nil {
+		query = query.Joins("JOIN team_memberships m ON m.user_id = users.id AND m.team_id = ?", *page.Team)
+	}
+	err = query.Order("users.id").Limit(page.Limit).Offset(page.Offset).Find(&users).Error
 	if err != nil {
 		return err
 	}

@@ -1,5 +1,6 @@
 """Exercise the shipped UI with ChromeDriver, Python 3, and the Linux executable."""
 
+import base64
 import json
 import os
 import socket
@@ -78,6 +79,12 @@ class Browser:
     def text(self, selector, text):
         wait(lambda: self.js("""const e=document.querySelector(arguments[0]);
           return !!(e && e.getClientRects().length && e.textContent.includes(arguments[1]));""", selector, text), selector + " update")
+
+    def screenshot(self, name):
+        folder = os.environ.get("ADMIN_SCREENSHOTS")
+        if folder:
+            Path(folder).mkdir(exist_ok=True)
+            (Path(folder) / name).write_bytes(base64.b64decode(driver(self.path + "/screenshot")))
 
     def issued(self):
         key = self.value("#issuedValue")
@@ -158,14 +165,31 @@ def exercise(executable):
         admin.click("#toAdmin")
         keys = {}
         for name in ["alice","bob"]:
+            admin.click("#newObject")
             admin.fill("#userEmail", name+"@example.org")
             admin.click("#userForm button")
             keys[name] = admin.issued()
+            admin.click("#backDirectory")
+        admin.screenshot("users.png")
+        admin.click("#showTeams")
+        admin.click("#newObject")
         admin.fill("#teamName", "Writing")
         admin.click("#teamForm button")
-        admin.fill("#userSelect","bob@example.org")
-        admin.click("#addMember")
-        admin.text("#memberOf","Writing")
+        admin.text("#relationEmpty", "No members yet")
+        admin.fill("#memberEmail","bob@example.org")
+        admin.click("#addMembership")
+        admin.text("#relationships","bob@example.org")
+        assert admin.js("return document.querySelector('#relationships').children.length") == 1
+        admin.screenshot("team.png")
+        admin.click("#showUsers")
+        admin.click(".directory-entry[data-key=bob]")
+        admin.text("#profileEmail","bob@example.org")
+        admin.text("#relationships","Writing")
+        admin.screenshot("user.png")
+        driver(admin.path + "/window/rect", "POST", {"width": 400, "height": 840})
+        assert admin.js("return document.documentElement.scrollWidth <= window.innerWidth")
+        admin.screenshot("user-mobile.png")
+        driver(admin.path + "/window/rect", "POST", {"width": 1280, "height": 960})
         print("Administrator provisioned two users and assigned Bob to Writing.", flush=True)
 
         alice, bob = (Browser(stack, base) for _ in range(2))
@@ -189,13 +213,16 @@ def exercise(executable):
         alice.click("#edit")
         alice.text("#status","Another editing session")
         bob.fill("#content","Revised draft")
-        admin.click("#removeMember")
-        admin.text("#memberOf","No team memberships")
+        admin.click("#relationships button")
+        admin.text("#relationEmpty","No team memberships")
         bob.click("#save")
         bob.text("#status","draft is still in the editor")
         assert bob.value("#content") == "Revised draft"
-        admin.click("#addMember")
-        admin.text("#memberOf","Writing")
+        assert admin.js("return document.querySelector('#addMembership').disabled")
+        team_id = admin.js("return Array.from(document.querySelector('#memberTeam').options).find(o => o.text === 'Writing').value")
+        admin.fill("#memberTeam", team_id)
+        admin.click("#addMembership")
+        admin.text("#relationships","Writing")
         bob.click("#renew")
         bob.text("#status","Lease renewed")
         bob.click("#save")

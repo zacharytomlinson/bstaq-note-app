@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bstaq Notes</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<title>Bstaq Notes</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/admin.js"></script></head>
 <body><header><div class="brand"><span class="mark" aria-hidden="true"></span>Bstaq <b>Notes</b></div>
 <nav id="navigation" hidden><button id="toNotes">Notebook</button><button id="toAdmin" hidden>Administration</button></nav>
 <div class="account" id="account" hidden><span id="who"></span><button id="signout">Sign out</button></div></header>
@@ -36,14 +36,57 @@
 <div class="actions"><button class="primary" id="save">Save</button><button type="button" id="renew">Renew lease</button><button type="button" id="finish">Finish editing</button></div>
 </form></article></section>
 
-<section id="admin" class="management" hidden><h1>Administration</h1><div class="adminGrid">
-<section class="panel"><h2>Users</h2><form id="userForm"><label>Email<input id="userEmail" type="email" required></label>
-<label class="check"><input id="makeAdmin" type="checkbox">Administrator</label><button class="primary">Provision user</button></form>
-<hr><label>User to manage<select id="userSelect"></select></label><div class="pager"><button id="usersPrev">Previous</button><button id="usersNext">Next</button></div>
-<button id="rotate">Rotate credential</button></section>
-<section class="panel"><h2>Teams</h2><form id="teamForm"><label>Team name<input id="teamName" required></label><button>Create team</button></form>
-<hr><h2>Memberships</h2><p id="memberOf"></p><label>Team<select id="memberTeam"></select></label>
-<div class="actions"><button id="addMember">Add member</button><button id="removeMember">Remove member</button></div></section></div></section>
+<section id="admin" class="management" hidden>
+  <div class="admin-heading"><h1>Administration</h1><span id="orgDomain"></span></div>
+  <div class="admin-layout">
+    <nav class="directory-nav" aria-label="Administration directories">
+      <button id="showUsers"><span class="object-icon person" aria-hidden="true"></span>Users</button>
+      <button id="showTeams"><span class="object-icon group" aria-hidden="true"></span>Teams</button>
+    </nav>
+    <div class="admin-sheet">
+      <section id="directory">
+        <div class="sheet-heading"><h2 id="directoryTitle" tabindex="-1"></h2><button id="newObject" class="primary"></button></div>
+        <div id="directoryRows" class="directory-rows"></div>
+        <div id="directoryPager" class="pager" hidden>
+          <button id="directoryPrev">Previous</button><span id="directoryPage"></span><button id="directoryNext">Next</button>
+        </div>
+      </section>
+      <button id="backDirectory" class="back-link" hidden></button>
+      <section id="profile" hidden>
+        <div class="profile-heading">
+          <span id="profileIcon" class="profile-icon" aria-hidden="true"></span>
+          <div><h2 id="profileTitle" tabindex="-1"></h2><p id="profileEmail"></p></div>
+          <span id="profileRole" class="role"></span>
+        </div>
+        <section class="profile-section">
+          <h3 id="relationshipTitle"></h3>
+          <ul id="relationships" class="relation-list"></ul><p id="relationEmpty" class="empty-message" hidden></p>
+          <div id="rosterPager" class="pager" hidden><button id="rosterPrev">Previous</button><span id="rosterPage"></span><button id="rosterNext">Next</button></div>
+          <form id="addRelationship" class="inline-form">
+            <label id="teamField">Team to add<select id="memberTeam"></select></label>
+            <label id="memberField">Member email<input id="memberEmail" type="email" maxlength="254" autocomplete="off" spellcheck="false"></label>
+            <button id="addMembership"></button>
+          </form>
+        </section>
+        <section id="credentialSection" class="profile-section credential-row">
+          <h3>Access credential</h3><button id="rotate">Rotate credential</button>
+        </section>
+      </section>
+      <section id="createObject" hidden>
+        <h2 id="createTitle" tabindex="-1"></h2>
+        <form id="userForm" class="create-form" hidden>
+          <label>Organization email<input id="userEmail" type="email" maxlength="254" required autocomplete="off" spellcheck="false"></label>
+          <label class="check"><input id="makeAdmin" type="checkbox">Administrator</label>
+          <div class="actions"><button class="primary">Provision user</button><button type="button" id="cancelUser">Cancel</button></div>
+        </form>
+        <form id="teamForm" class="create-form" hidden>
+          <label>Team name<input id="teamName" required maxlength="128"></label>
+          <div class="actions"><button class="primary">Create team</button><button type="button" id="cancelTeam">Cancel</button></div>
+        </form>
+      </section>
+    </div>
+  </div>
+</section>
 </main><dialog id="issued"><h2>Save this credential</h2><p id="issuedFor"></p><label>One-time credential<input id="issuedValue" readonly spellcheck="false"></label>
 <p>Store it in a password manager before continuing.</p><button id="dismiss" class="primary">Done</button></dialog>
 </body></html>

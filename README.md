@@ -6,7 +6,7 @@ A single Go executable serves private notes for one organization. An owner can s
 
 1. Download the executable for your operating system and CPU from [GitHub Releases](https://github.com/zacharytomlinson/bstaq-note-app/releases). On macOS or Linux, give the file execute permission. Launch it with no arguments. Keep the application running while you use the browser.
 2. On first launch, enter the organization domain and the first administrator's email. Save the one-time access credential in a password manager. The browser signs you in. On later launches, enter your email address and its access credential in **Sign in**. The app checks that they identify the same account before opening the notebook.
-3. In **Administration**, provision each user and deliver their credential privately. Select **Administrator** only for users who should manage the organization. Create teams, select a provisioned user and a team, and choose **Add member** or **Remove member**. **Rotate credential** replaces the selected user's credential immediately.
+3. In **Administration → Users**, choose **New user** to provision an account and deliver its credential privately. Open a user to view their role, manage team memberships or rotate their credential. In **Administration → Teams**, create a team or open its roster. Add a member by email, or remove them from their row. New teams start empty.
 4. In **Notebook**, create a note and save it. Select **Sharing**, choose a team and its permission, and apply it. To try both grant types, create Review and Writing teams, add a second user to both, then give Review read access and Writing edit access. Open a separate browser session with that user's credential.
 5. Select **Edit note** to acquire a lease and load its snapshot. **Save** keeps the lease. **Renew lease** extends it. **Finish editing** releases it. Another editor can read during the lease and sees a contention message if they try to edit. Team, ownership and chronological filters apply to the accessible note list.
 
@@ -89,7 +89,7 @@ Send `Authorization: Bearer <credential>` on all note, identity, team and admini
 | Request | Success |
 | --- | --- |
 | `GET /setup`, `POST /setup` | Local setup status (200) or first administrator creation (201). POST JSON `{domain,email}` with `X-Setup-Code`. Both return 404 once complete |
-| `GET /admin/users`, `POST /admin/users` | List users (200, note-list pagination limits) or create one (201) with `{email,admin?}` |
+| `GET /admin/users`, `POST /admin/users` | List users (200, note-list pagination limits, optional `team_id` roster filter) or create one (201) with `{email,admin?}` |
 | `POST /admin/credentials/rotate` | 200 with a one-time credential for `{email}`. Creation and rotation return `{"credential":"…"}` |
 | `POST /admin/teams` | 201 with the created team for `{name}` |
 | `GET /admin/memberships?email=…` | 200 with the user's teams |
