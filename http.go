@@ -1,0 +1,132 @@
+package main
+
+import (
+	"context"
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/ncruces/go-sqlite3"
+)
+
+type API struct {
+	s   *Store
+	mux *http.ServeMux
+}
+type endpoint func(http.ResponseWriter, *http.Request, Identity) error
+
+func newAPI(s *Store) *API {
+	a := &API{s, http.NewServeMux()}
+	a.route("/me", map[string]endpoint{"GET": a.me})
+	a.route("/teams", map[string]endpoint{"GET": a.teams})
+	return a
+}
+
+func (a *API) route(path string, methods map[string]endpoint) {
+	a.mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+		h, ok := methods[r.Method]
+		if !ok {
+			for _, m := range []string{"GET", "POST", "PUT", "DELETE"} {
+				if methods[m] != nil {
+					w.Header().Add("Allow", m)
+				}
+			}
+			writeError(w, errMethod)
+			return
+		}
+		user := r.Context().Value(identityKey{}).(Identity)
+		if err := h(w, r, user); err != nil {
+			writeError(w, err)
+		}
+	})
+}
+
+type identityKey struct{}
+
+func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/health" {
+		if r.Method != "GET" {
+			w.Header().Set("Allow", "GET")
+			writeError(w, errMethod)
+			return
+		}
+		if err := a.s.pool.PingContext(r.Context()); err != nil {
+			writeError(w, err)
+			return
+		}
+		jsonResponse(w, 200, struct {
+			Status string `json:"status"`
+		}{"ok"})
+		return
+	}
+	scheme, encoded, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	t, ok := decodeSecret(encoded)
+	if !ok || len(r.Header.Values("Authorization")) != 1 || !strings.EqualFold(scheme, "Bearer") {
+		writeError(w, errAuth)
+		return
+	}
+	user, err := a.s.authenticate(r.Context(), t)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if _, pattern := a.mux.Handler(r); pattern == "" {
+		writeError(w, errMissing)
+		return
+	}
+	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, user)))
+}
+func jsonResponse(w http.ResponseWriter, status int, v any) {
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	status, code := 500, "internal_error"
+	switch {
+	case errors.Is(err, errInput):
+		status, code = 400, "invalid_input"
+	case errors.Is(err, errAuth):
+		status, code = 401, "unauthorized"
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	case errors.Is(err, errForbidden):
+		status, code = 403, "forbidden"
+	case errors.Is(err, errMissing):
+		status, code = 404, "not_found"
+	case errors.Is(err, errMethod):
+		status, code = 405, "method_not_allowed"
+	case errors.Is(err, errSize):
+		status, code = 413, "body_too_large"
+	case errors.Is(err, errLocked):
+		status, code = 423, "lease_unavailable"
+	case errors.Is(err, sqlite3.BUSY), errors.Is(err, sqlite3.LOCKED), errors.Is(err, driver.ErrBadConn), errors.Is(err, context.DeadlineExceeded):
+		status, code = 503, "unavailable"
+	}
+	jsonResponse(w, status, struct {
+		Error string `json:"error"`
+	}{code})
+}
+
+func (a *API) me(w http.ResponseWriter, r *http.Request, u Identity) error {
+	teams, err := a.s.teams(r.Context(), &u.ID)
+	if err != nil {
+		return err
+	}
+	jsonResponse(w, 200, struct {
+		Identity
+		Teams []Team `json:"teams"`
+	}{u, teams})
+	return nil
+}
+func (a *API) teams(w http.ResponseWriter, r *http.Request, _ Identity) error {
+	teams, err := a.s.teams(r.Context(), nil)
+	if err != nil {
+		return err
+	}
+	jsonResponse(w, 200, teams)
+	return nil
+}
