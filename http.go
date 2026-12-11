@@ -20,7 +20,8 @@ type endpoint func(http.ResponseWriter, *http.Request, Identity) error
 func newAPI(s *Store) *API {
 	a := &API{s, http.NewServeMux()}
 	a.route("/notes", map[string]endpoint{"POST": a.create, "GET": a.list})
-	a.route("/notes/{id}", map[string]endpoint{"GET": a.read})
+	a.route("/notes/{id}", map[string]endpoint{"GET": a.read, "PUT": a.replace, "DELETE": a.deleteNote})
+	a.route("/notes/{id}/lock", map[string]endpoint{"POST": a.acquire, "PUT": a.renew, "DELETE": a.release})
 	a.route("/notes/{id}/shares", map[string]endpoint{"GET": a.shares})
 	a.route("/notes/{id}/shares/{team}", map[string]endpoint{"PUT": a.changeShare, "DELETE": a.changeShare})
 	a.route("/me", map[string]endpoint{"GET": a.me})
