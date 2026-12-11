@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bstaq Notes</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><header><div class="brand"><span class="mark" aria-hidden="true"></span>Bstaq <b>Notes</b></div>
+<nav id="navigation" hidden><button id="toNotes">Notebook</button><button id="toAdmin" hidden>Administration</button></nav>
+<div class="account" id="account" hidden><span id="who"></span><button id="signout">Sign out</button></div></header>
+<div id="status" role="status" hidden></div>
+<main>
+<section id="gate" class="gate" hidden>
+<form id="setupForm" hidden><h1>Set up your workspace</h1><p>Create the organization and its first administrator.</p>
+<label>Organization domain<input id="domain" required placeholder="example.org" autocapitalize="none"></label>
+<label>Administrator email<input id="firstEmail" type="email" required autocomplete="email"></label>
+<label id="codeLabel">Local setup code<input id="setupCode" type="password" autocomplete="off"><small>See the setup-code file beside your database.</small></label>
+<button class="primary">Create workspace</button></form>
+<form id="loginForm" hidden><h1>Open your notebook</h1><p>Sign in with the credential issued by your administrator.</p>
+<label>Access credential<input id="credential" type="password" required autocomplete="current-password" spellcheck="false"></label>
+<button class="primary">Sign in</button></form></section>
+
+<section id="notebook" class="notebook" hidden><aside id="library">
+<div class="row"><h1>Notebook</h1><button id="newNote" class="primary">+ New note</button></div>
+<div class="filters"><label>Team<select id="filterTeam"></select></label>
+<label>Sort by<select id="sort"><option value="updated_at">Last updated</option><option value="created_at">Date created</option></select></label>
+<label>Order<select id="order"><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></label>
+<label class="check"><input type="checkbox" id="owned">Owned by me</label></div>
+<div class="row sectiontitle"><h2>Notes</h2><button id="refresh">Refresh</button></div>
+<div id="noteList"></div><div class="pager"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div></aside>
+<article><div id="empty" class="empty"><span class="mark" aria-hidden="true"></span><h2>Select a note</h2><p>Choose a note from the list, or create a new one.</p></div>
+<section id="reader" hidden><div class="row toolbar"><span id="metadata"></span><button id="edit" class="primary">Edit note</button></div>
+<h1 id="viewTitle"></h1><div id="viewContent" class="prose"></div><div class="actions"><button id="sharing">Sharing</button><button id="deleteNote" class="danger">Delete note</button></div>
+<form id="shareForm" class="panel" hidden><h2>Team access</h2><ul id="shares"></ul><label>Team<select id="shareTeam" required></select></label>
+<label>Permission<select id="grant"><option value="read">Can read</option><option value="edit">Can edit</option><option value="none">Remove access</option></select></label>
+<button>Apply permission</button></form></section>
+<form id="editor" hidden><div class="row toolbar"><h2 id="editorHeading">Edit note</h2><span id="expiry"></span></div>
+<label>Title<input id="title" required></label><label>Content<textarea id="content" rows="12"></textarea></label>
+<div class="actions"><button class="primary" id="save">Save</button><button type="button" id="renew">Renew lease</button><button type="button" id="finish">Finish editing</button></div>
+</form></article></section>
+
+<section id="admin" class="management" hidden><h1>Administration</h1><div class="adminGrid">
+<section class="panel"><h2>Users</h2><form id="userForm"><label>Email<input id="userEmail" type="email" required></label>
+<label class="check"><input id="makeAdmin" type="checkbox">Administrator</label><button class="primary">Provision user</button></form>
+<hr><label>Provisioned user<select id="userSelect"></select></label><div class="pager"><button id="usersPrev">Previous</button><button id="usersNext">Next</button></div>
+<button id="rotate">Rotate credential</button></section>
+<section class="panel"><h2>Teams</h2><form id="teamForm"><label>Team name<input id="teamName" required></label><button>Create team</button></form>
+<hr><h2>Memberships</h2><p id="memberOf"></p><label>Team<select id="memberTeam"></select></label>
+<div class="actions"><button id="addMember">Add member</button><button id="removeMember">Remove member</button></div></section></div></section>
+</main><dialog id="issued"><h2>Save this credential</h2><p id="issuedFor"></p><label>One-time credential<input id="issuedValue" readonly spellcheck="false"></label>
+<p>Store it in a password manager before continuing.</p><button id="dismiss" class="primary">Done</button></dialog>
+</body></html>

@@ -10,14 +10,15 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
 
 func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("bstaq-note-app", flag.ContinueOnError)
-	path := flags.String("db", "notes.db", "SQLite database file")
-	domain := flags.String("domain", "", "organization email domain (required)")
+	path := flags.String("db", "", "SQLite database file")
+	domain := flags.String("domain", "", "organization email domain (preconfigure or check)")
 	lease := flags.Duration("lease", 15*time.Minute, "editing lease duration")
 	addr := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
 	flags.Usage = func() {
@@ -29,8 +30,27 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	args = flags.Args()
-	if len(args) == 0 {
-		return errors.New("expected init, serve, user-create, user-rotate, team-create, member-add or member-remove")
+	desktop := len(args) == 0
+	if desktop {
+		args = []string{"serve"}
+	}
+	if *path == "" {
+		// Honor the original working-directory database on upgrade.
+		if _, err := os.Stat("notes.db"); err == nil {
+			*path = "notes.db"
+		} else if !os.IsNotExist(err) {
+			return err
+		} else {
+			dir, err := os.UserConfigDir()
+			if err != nil {
+				return err
+			}
+			dir = filepath.Join(dir, "bstaq-note-app")
+			if err = os.MkdirAll(dir, 0700); err != nil {
+				return err
+			}
+			*path = filepath.Join(dir, "notes.db")
+		}
 	}
 	arity := map[string]int{"init": 1, "serve": 1, "user-create": 2, "user-rotate": 2, "team-create": 2, "member-add": 3, "member-remove": 3}
 	if len(args) != arity[args[0]] {
@@ -45,7 +65,7 @@ func run(ctx context.Context, args []string) error {
 	case "init":
 		return nil
 	case "serve":
-		return serve(ctx, *addr, *path, s)
+		return serve(ctx, *addr, *path, s, desktop)
 	case "user-create", "user-rotate":
 		var t secret
 		if args[0] == "user-rotate" {
@@ -74,14 +94,14 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 
-func serve(ctx context.Context, addr, dbPath string, s *Store) error {
+func serve(ctx context.Context, addr, dbPath string, s *Store, desktop bool) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
 	api := newAPI(s)
-	invite, _, err := invitation(ctx, s, dbPath)
+	invite, code, err := invitation(ctx, s, dbPath)
 	if err != nil {
 		return err
 	}
@@ -94,6 +114,24 @@ func serve(ctx context.Context, addr, dbPath string, s *Store) error {
 		WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.Serve(listener) }()
+	endpoint := listener.Addr().(*net.TCPAddr)
+	ip := endpoint.IP
+	if ip.IsUnspecified() {
+		ip = net.IPv4(127, 0, 0, 1)
+	}
+	url := "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(endpoint.Port)) + "/"
+	fmt.Fprintln(os.Stderr, "Open", url)
+	if desktop {
+		target := url
+		if invite != nil {
+			target += "#setup=" + code
+		}
+		go func() {
+			if err := openBrowser(target); err != nil {
+				fmt.Fprintln(os.Stderr, "Browser launch failed. Open", url)
+			}
+		}()
+	}
 	select {
 	case err := <-stopped:
 		return err

@@ -38,3 +38,6 @@ go.work.sum
 *.db-*
 /dist/
 /bstaq-note-app
+
+# Local one-time setup invitation
+setup-code-*.txt

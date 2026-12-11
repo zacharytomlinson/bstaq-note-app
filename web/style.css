@@ -1,0 +1,242 @@
+:root {
+  color-scheme: light;
+  --ink: #202d2a;
+  --muted: #51645d;
+  --line: #d6ded5;
+  --paper: #fafbf7;
+  --green: #174f3e;
+  font: 15px/1.5 "DM Sans",system-ui,sans-serif;
+  color: var(--ink);
+  background: var(--paper)}
+  * {
+    box-sizing: border-box}
+    body {
+      margin: 0}
+      [hidden] {
+        display: none!important}
+        header,.row,.actions,.pager,nav,.account,.brand,.check {
+          display: flex;
+          align-items: center;
+          gap: .7rem}
+          header {
+            min-height: 68px;
+            padding: 12px clamp(16px,4vw,68px);
+            border-bottom: 1px solid var(--line);
+            background: #fff;
+            flex-wrap: wrap}
+            .brand {
+              font-family: "Source Sans 3",system-ui,sans-serif;
+              font-weight: 750;
+              letter-spacing: -.04em;
+              font-size: 22px;
+              gap: .32em}
+              .brand b {
+                font-weight: 400}
+                .mark {
+                  display: inline-block;
+                  width: 26px;
+                  height: 31px;
+                  border-radius: 3px 7px 7px 3px;
+                  background: linear-gradient(90deg,#39705a 17%,#92b39b 18% 22%,var(--green) 23%);
+                  margin-right: .3rem;
+                  box-shadow: inset 0 -3px #96ac96}
+                  nav {
+                    margin-left: 2vw}
+                    .account {
+                      margin-left: auto;
+                      font-size: 13px;
+                      overflow-wrap: anywhere}
+                      button,input,textarea,select {
+                        font: inherit;
+                        color: inherit}
+                        button {
+                          border: 1px solid #bac9be;
+                          background: white;
+                          border-radius: 6px;
+                          padding: .48rem .82rem;
+                          cursor: pointer;
+                          line-height: 1.35}
+                          button:hover {
+                            background: #e7efe6}
+                            button:disabled {
+                              opacity: .48;
+                              cursor: default}
+                              button.primary {
+                                background: var(--green);
+                                border-color: var(--green);
+                                color: white}
+                                button.primary:hover {
+                                  background: #21634c}
+                                  nav button,.pager button {
+                                    font-size: 13px}
+                                    nav button[aria-current=page] {
+                                      background: #e8f0e6;
+                                      border-color: #abbdae}
+                                      .danger {
+                                        color: #8e3530}
+                                        .row {
+                                          justify-content: space-between}
+                                          .actions,.pager {
+                                            flex-wrap: wrap;
+                                            margin-top: 1rem}
+                                            .pager {
+                                              justify-content: space-between}
+                                              h1,h2,p {
+                                                margin: 0 0 .75rem}
+                                                h1,#empty h2 {
+                                                  font: 500 clamp(1.9rem,3.6vw,2.9rem)/1.1 "Baskervville","Georgia",serif;
+                                                  letter-spacing: -.035em}
+                                                  h2 {
+                                                    font-size: 1.08rem}
+                                                    .row h1,.row h2 {
+                                                      margin: 0}
+                                                      .gate {
+                                                        max-width: 445px;
+                                                        margin: clamp(2rem,10vh,7rem) auto;
+                                                        padding: 2rem;
+                                                        background: #fff;
+                                                        border: 1px solid var(--line);
+                                                        border-top: 4px solid var(--green);
+                                                        border-radius: 8px}
+                                                        .gate p,small,#metadata,#expiry,.empty p,#memberOf,.pager span {
+                                                          color: var(--muted)}
+                                                          label {
+                                                            display: grid;
+                                                            gap: .35rem;
+                                                            font-size: .87rem;
+                                                            font-weight: 600;
+                                                            margin: .8rem 0}
+                                                            label.check {
+                                                              display: flex;
+                                                              font-weight: 450}
+                                                              .check input {
+                                                                accent-color: var(--green);
+                                                                width: auto}
+                                                                input,textarea,select {
+                                                                  width: 100%;
+                                                                  padding: .55rem .65rem;
+                                                                  border: 1px solid #adbdb2;
+                                                                  border-radius: 5px;
+                                                                  background: #fff}
+                                                                  textarea {
+                                                                    resize: vertical;
+                                                                    min-height: 12rem;
+                                                                    line-height: 1.6}
+                                                                    small {
+                                                                      font-weight: 400}
+                                                                      button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible {
+                                                                        outline: 3px solid #658cce;
+                                                                        outline-offset: 2px}
+                                                                        .notebook {
+                                                                          display: grid;
+                                                                          grid-template-columns: minmax(260px,335px) minmax(0,1fr);
+                                                                          max-width: 1500px;
+                                                                          margin: auto;
+                                                                          min-height: calc(100vh - 68px)}
+                                                                          aside {
+                                                                            padding: 2rem 1.35rem;
+                                                                            border-right: 1px solid var(--line);
+                                                                            background: #f0f4ed}
+                                                                            aside h1 {
+                                                                              font-size: 2rem}
+                                                                              .filters {
+                                                                                display: grid;
+                                                                                grid-template-columns: 1fr 1fr;
+                                                                                gap: 0 .65rem;
+                                                                                margin: 1rem 0}
+                                                                                .filters label {
+                                                                                  margin: .25rem 0}
+                                                                                  .sectiontitle {
+                                                                                    border-top: 1px solid var(--line);
+                                                                                    padding: 1rem 0 .65rem}
+                                                                                    .note-item {
+                                                                                      width: 100%;
+                                                                                      display: grid;
+                                                                                      gap: 3px;
+                                                                                      text-align: left;
+                                                                                      padding: .7rem .8rem;
+                                                                                      margin: .15rem 0;
+                                                                                      background: transparent;
+                                                                                      border-color: transparent;
+                                                                                      border-bottom-color: var(--line)}
+                                                                                      .note-item[aria-current=true] {
+                                                                                        background: white;
+                                                                                        border-color: #b1c4b4}
+                                                                                        .note-item strong {
+                                                                                          white-space: nowrap;
+                                                                                          overflow: hidden;
+                                                                                          text-overflow: ellipsis}
+                                                                                          .note-item small {
+                                                                                            font-size: 12px}
+                                                                                            article {
+                                                                                              padding: clamp(20px,5vw,76px);
+                                                                                              background: #fff;
+                                                                                              overflow-wrap: anywhere}
+                                                                                              .toolbar {
+                                                                                                border-bottom: 1px solid var(--line);
+                                                                                                padding-bottom: 1rem;
+                                                                                                margin-bottom: 2rem;
+                                                                                                font-size: .85rem;
+                                                                                                flex-wrap: wrap}
+                                                                                                .prose {
+                                                                                                  white-space: pre-wrap;
+                                                                                                  font: 1.13rem/1.75 Georgia,serif;
+                                                                                                  margin: 1.3rem 0 2rem}
+                                                                                                  .empty {
+                                                                                                    text-align: center;
+                                                                                                    margin: 10vh auto}
+                                                                                                    .empty .mark {
+                                                                                                      margin-bottom: 1rem}
+                                                                                                      .panel,dialog {
+                                                                                                        padding: 1.4rem;
+                                                                                                        background: #fff;
+                                                                                                        border: 1px solid var(--line);
+                                                                                                        border-radius: 8px}
+                                                                                                        .panel {
+                                                                                                          margin-top: 1.3rem}
+                                                                                                          .management {
+                                                                                                            max-width: 1000px;
+                                                                                                            margin: 3rem auto;
+                                                                                                            padding: 0 1.5rem}
+                                                                                                            .adminGrid {
+                                                                                                              display: grid;
+                                                                                                              grid-template-columns: 1fr 1fr;
+                                                                                                              gap: 1.5rem}
+                                                                                                              hr {
+                                                                                                                border: 0;
+                                                                                                                border-top: 1px solid var(--line);
+                                                                                                                margin: 1.5rem 0}
+                                                                                                                dialog {
+                                                                                                                  max-width: min(94vw,460px);
+                                                                                                                  color: var(--ink)}
+                                                                                                                  dialog::backdrop {
+                                                                                                                    background: #142b2580}
+                                                                                                                    #status {
+                                                                                                                      padding: .6rem clamp(16px,4vw,68px);
+                                                                                                                      background: #e0eee0;
+                                                                                                                      color: #18442c}
+                                                                                                                      #status.error {
+                                                                                                                        background: #ffe8d9;
+                                                                                                                        color: #712f14}
+                                                                                                                        @media(max-width:760px) {
+                                                                                                                          header {
+                                                                                                                            gap: .45rem}
+                                                                                                                            nav {
+                                                                                                                              margin: 0}
+                                                                                                                              .account {
+                                                                                                                                flex-wrap: wrap}
+                                                                                                                                .notebook,.adminGrid {
+                                                                                                                                  grid-template-columns: 1fr}
+                                                                                                                                  aside {
+                                                                                                                                    border-right: 0;
+                                                                                                                                    border-bottom: 1px solid var(--line)}
+                                                                                                                                    #noteList {
+                                                                                                                                      max-height: 24vh;
+                                                                                                                                      overflow: auto}
+                                                                                                                                      .gate {
+                                                                                                                                        margin: 2rem 1rem}
+                                                                                                                                        .empty {
+                                                                                                                                          margin: 1rem auto}
+                                                                                                                                          article {
+                                                                                                                                            min-height: 40vh}
+                                                                                                                                          }
