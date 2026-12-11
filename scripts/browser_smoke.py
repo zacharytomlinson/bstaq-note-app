@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import sqlite3
 import shutil
 import signal
 import select
@@ -203,6 +204,20 @@ def exercise(executable):
         assert alice.value("#content") == "Revised draft"
         alice.click("#finish")
         print("Competing lease rejected; failed save preserved the draft; restored membership allowed renewal and save; next acquisition returned the revision.", flush=True)
+        admin.click("#signout")
+        admin.fill("#credential", keys["bob"])
+        admin.click("#loginForm button")
+        admin.text("#who", "bob@example.org")
+        assert admin.js("return [me.email, me.admin]") == ["bob@example.org", False]
+        assert not admin.js("return document.querySelector('#toAdmin').getClientRects().length")
+        admin.click("#newNote")
+        admin.fill("#title", "After switching accounts")
+        admin.click("#save")
+        admin.text("#metadata", "bob · Updated")
+        database = (root / "bstaq-note-app" / "notes.db").as_uri() + "?mode=ro"
+        with sqlite3.connect(database, uri=True) as db:
+            assert db.execute("SELECT owner_id FROM notes WHERE title=?", ("After switching accounts",)).fetchall() == [("bob",)]
+        print("Same-tab administrator sign-out and ordinary-user sign-in returned Bob from /me, hid Administration and stored Bob as note owner.", flush=True)
         check_drain(proc, base, keys["alice"])
 
 
