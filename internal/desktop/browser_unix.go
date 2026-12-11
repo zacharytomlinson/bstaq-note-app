@@ -1,13 +1,13 @@
 //go:build !windows
 
-package main
+package desktop
 
 import (
 	"os/exec"
 	"runtime"
 )
 
-func openBrowser(url string) error {
+func OpenBrowser(url string) error {
 	command := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		command = "open"

@@ -1,4 +1,4 @@
-package main
+package db_test
 
 import (
 	"database/sql"
@@ -9,17 +9,21 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/api"
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/db"
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/models"
 )
 
 // Exercise the trusted browser boundary, including legacy domain initialization.
 func TestLocalAdministratorSetup(t *testing.T) {
 	f := newFixture(t)
 	existing := f.user(t, "existing")
-	invite, code, err := invitation(t.Context(), f.s, f.path)
+	invite, code, err := api.NewSetupInvite(t.Context(), f.s, f.path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.api.invite = invite
+	f.api = api.New(f.s, invite)
 	request := func(peer, origin, key, email string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", "http://127.0.0.1/setup", strings.NewReader(`{"domain":"example.org","email":"`+email+`@example.org"}`))
@@ -41,9 +45,9 @@ func TestLocalAdministratorSetup(t *testing.T) {
 	request(local, "", code, "existing", 409)
 	admin := credentialFrom(t, request(local, "", code, "admin", 201))
 	request(local, "", code, "new-admin", 404)
-	f.s.pool.Close()
+	f.s.Close()
 	f.open(t)
-	if i, _, err := invitation(t.Context(), f.s, f.path); err != nil || i != nil {
+	if i, _, err := api.NewSetupInvite(t.Context(), f.s, f.path); err != nil || i != nil {
 		t.Fatal("setup reopened", err)
 	}
 	f.call(t, 403, "POST", "/admin/users", existing, "", `{"email":"other@example.org"}`)
@@ -55,6 +59,7 @@ func TestLocalAdministratorSetup(t *testing.T) {
 	f.call(t, 401, "GET", "/me", old, "", "")
 	f.call(t, 200, "GET", "/me", newToken, "", "")
 }
+
 func credentialFrom(t *testing.T, raw string) string {
 	t.Helper()
 	var response struct{ Credential string }
@@ -63,55 +68,57 @@ func credentialFrom(t *testing.T, raw string) string {
 	}
 	return response.Credential
 }
+
 func TestMigrateVersionOne(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
-	db, err := sql.Open("sqlite3", path)
+	legacy, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer legacy.Close()
 	schema, err := os.ReadFile("testdata/v1.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(string(schema)); err != nil {
+	if _, err = legacy.Exec(string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	user := newSecret()
-	lock := newSecret()
+	user := models.NewToken()
+	lock := models.NewToken()
 	// The v1 writer persisted nine fractional digits, including trailing zeroes.
 	const v1Time = "2006-01-02T15:04:05.000000000Z07:00"
 	now := time.Date(2026, 4, 1, 12, 0, 0, 120000000, time.UTC)
 	for _, q := range []string{"INSERT INTO organizations VALUES(1,'example.org')", "INSERT INTO teams(id,name) VALUES(2,'Editors')"} {
-		if _, err = db.Exec(q); err != nil {
+		if _, err = legacy.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err = db.Exec("INSERT INTO users VALUES('ada','ada@example.org',?)", user.digest()); err != nil {
+	userHash, lockHash := user.Digest(), lock.Digest()
+	if _, err = legacy.Exec("INSERT INTO users VALUES('ada','ada@example.org',?)", userHash[:]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO notes VALUES(7,'ada','Legacy','body',?,?, 'ada',?,?)", now.Format(v1Time), now.Format(v1Time), lock.digest(), now.Add(time.Hour).Format(v1Time)); err != nil {
+	if _, err = legacy.Exec("INSERT INTO notes VALUES(7,'ada','Legacy','body',?,?, 'ada',?,?)", now.Format(v1Time), now.Format(v1Time), lockHash[:], now.Add(time.Hour).Format(v1Time)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO note_shares VALUES(7,2,1); INSERT INTO team_memberships VALUES('ada',2)"); err != nil {
+	if _, err = legacy.Exec("INSERT INTO note_shares VALUES(7,2,1); INSERT INTO team_memberships VALUES('ada',2)"); err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
-	s, err := openStore(t.Context(), path, nil, time.Minute)
+	legacy.Close()
+	s, err := db.Open(t.Context(), path, nil, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.pool.Close()
-	s.now = func() time.Time { return now }
-	f := fixture{s: s, api: newAPI(s)}
-	if me := f.call(t, 200, "GET", "/me", user.encode(), "", ""); !strings.Contains(me, `"admin":false`) || !strings.Contains(me, "Editors") {
+	defer s.Close()
+	s.SetTestClock(func() time.Time { return now })
+	f := fixture{s: s, api: api.New(s, nil)}
+	if me := f.call(t, 200, "GET", "/me", user.Encode(), "", ""); !strings.Contains(me, `"admin":false`) || !strings.Contains(me, "Editors") {
 		t.Fatal("legacy capabilities changed")
 	}
-	if shares := f.call(t, 200, "GET", "/notes/7/shares", user.encode(), "", ""); !strings.Contains(shares, `"team_id":2`) {
+	if shares := f.call(t, 200, "GET", "/notes/7/shares", user.Encode(), "", ""); !strings.Contains(shares, `"team_id":2`) {
 		t.Fatal("lost grant")
 	}
-	if note := f.call(t, 200, "GET", "/notes/7", user.encode(), "", ""); !strings.Contains(note, "Legacy") {
+	if note := f.call(t, 200, "GET", "/notes/7", user.Encode(), "", ""); !strings.Contains(note, "Legacy") {
 		t.Fatal("lost note")
 	}
-	f.call(t, 200, "PUT", "/notes/7/lock", user.encode(), lock.encode(), "")
+	f.call(t, 200, "PUT", "/notes/7/lock", user.Encode(), lock.Encode(), "")
 }

@@ -1,11 +1,19 @@
-package main
+package db_test
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/models"
 )
+
+type acquiredResponse struct {
+	Note      models.Note
+	Token     string
+	ExpiresAt time.Time `json:"expires_at"`
+}
 
 func (f *fixture) acquireNote(t *testing.T, id, user string) acquiredResponse {
 	t.Helper()
@@ -14,11 +22,12 @@ func (f *fixture) acquireNote(t *testing.T, id, user string) acquiredResponse {
 	if err := json.Unmarshal([]byte(raw), &a); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := decodeSecret(a.Token); !ok || a.ExpiresAt.IsZero() {
+	if _, ok := models.DecodeToken(a.Token); !ok || a.ExpiresAt.IsZero() {
 		t.Fatal("invalid acquisition response")
 	}
 	return a
 }
+
 func TestLeaseLifecycle(t *testing.T) {
 	f := newFixture(t)
 	alice := f.user(t, "alice")
@@ -40,7 +49,7 @@ func TestLeaseLifecycle(t *testing.T) {
 	f.call(t, 423, "DELETE", path, alice, "", "")
 	f.call(t, 403, "DELETE", path, bob, "", "")
 	f.call(t, 423, "PUT", path, alice, first.Token, noteBody)
-	f.call(t, 423, "PUT", lock, bob, newSecret().encode(), "")
+	f.call(t, 423, "PUT", lock, bob, models.NewToken().Encode(), "")
 	f.now = f.now.Add(time.Minute)
 	r := f.call(t, 200, "PUT", lock, bob, first.Token, "")
 	if strings.Contains(r, first.Token) {
@@ -62,7 +71,7 @@ func TestLeaseLifecycle(t *testing.T) {
 	f.call(t, 423, "PUT", path, bob, first.Token, noteBody)
 	f.call(t, 423, "PUT", lock, bob, first.Token, "")
 	f.call(t, 423, "DELETE", lock, bob, first.Token, "")
-	f.s.pool.Close()
+	f.s.Close()
 	f.open(t)
 	f.call(t, 423, "POST", lock, alice, "", "")
 	f.call(t, 200, "PUT", lock, bob, second.Token, "")

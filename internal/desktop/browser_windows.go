@@ -1,8 +1,8 @@
-package main
+package desktop
 
 import "golang.org/x/sys/windows"
 
-func openBrowser(url string) error {
+func OpenBrowser(url string) error {
 	target, err := windows.UTF16PtrFromString(url)
 	if err != nil {
 		return err

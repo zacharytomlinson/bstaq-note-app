@@ -1,41 +1,45 @@
-package main
+package api
 
 import (
 	"context"
-	"database/sql/driver"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strings"
 
-	"github.com/ncruces/go-sqlite3"
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/db"
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/models"
 )
 
-type API struct {
-	s      *Store
+type handler struct {
+	s      *db.Store
 	mux    *http.ServeMux
-	invite *setupInvite
+	invite *SetupInvite
 }
-type endpoint func(http.ResponseWriter, *http.Request, Identity) error
 
-func newAPI(s *Store) *API {
-	a := &API{s: s, mux: http.NewServeMux()}
+var errMethod = errors.New("unsupported method")
+var errSize = errors.New("request body too large")
+
+type endpoint func(http.ResponseWriter, *http.Request, models.Identity) error
+
+// New serves the embedded client and the REST API using the caller-owned store.
+func New(s *db.Store, invite *SetupInvite) http.Handler {
+	a := &handler{s: s, invite: invite, mux: http.NewServeMux()}
 	a.adminRoutes()
 	a.route("/notes", map[string]endpoint{"POST": a.create, "GET": withoutBody(a.list)})
 	a.route("/notes/{id}", map[string]endpoint{"GET": withoutBody(a.read), "PUT": a.replace, "DELETE": withoutBody(a.deleteNote)})
 	a.route("/notes/{id}/lock", map[string]endpoint{"POST": withoutBody(a.acquire), "PUT": withoutBody(a.renew), "DELETE": withoutBody(a.release)})
 	a.route("/notes/{id}/shares", map[string]endpoint{"GET": withoutBody(a.shares)})
 	a.route("/notes/{id}/shares/{team}", map[string]endpoint{"PUT": a.changeShare, "DELETE": withoutBody(a.changeShare)})
-	a.mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { writeError(w, errMissing) })
+	a.mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { writeError(w, models.ErrMissing) })
 	a.route("/me", map[string]endpoint{"GET": withoutBody(a.me)})
 	a.route("/teams", map[string]endpoint{"GET": withoutBody(a.teams)})
 	return a
 }
 
-func (a *API) route(path string, methods map[string]endpoint) {
+func (a *handler) route(path string, methods map[string]endpoint) {
 	a.mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 		h, ok := methods[r.Method]
 		if !ok {
@@ -47,7 +51,7 @@ func (a *API) route(path string, methods map[string]endpoint) {
 			writeError(w, errMethod)
 			return
 		}
-		user := r.Context().Value(identityKey{}).(Identity)
+		user := r.Context().Value(identityKey{}).(models.Identity)
 		if err := h(w, r, user); err != nil {
 			writeError(w, err)
 		}
@@ -56,7 +60,7 @@ func (a *API) route(path string, methods map[string]endpoint) {
 
 type identityKey struct{}
 
-func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (a *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -80,7 +84,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-		if err := a.s.pool.PingContext(r.Context()); err != nil {
+		if err := a.s.Ping(r.Context()); err != nil {
 			writeError(w, err)
 			return
 		}
@@ -90,20 +94,21 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scheme, encoded, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	t, ok := decodeSecret(encoded)
+	t, ok := models.DecodeToken(encoded)
 	if !ok || len(r.Header.Values("Authorization")) != 1 || !strings.EqualFold(scheme, "Bearer") {
-		writeError(w, errAuth)
+		writeError(w, models.ErrAuth)
 		return
 	}
-	user, err := a.s.authenticate(r.Context(), t)
+	user, err := a.s.Authenticate(r.Context(), t)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, user)))
 }
+
 func withoutBody(h endpoint) endpoint {
-	return func(w http.ResponseWriter, r *http.Request, u Identity) error {
+	return func(w http.ResponseWriter, r *http.Request, u models.Identity) error {
 		if err := emptyBody(r); err != nil {
 			return err
 		}
@@ -118,7 +123,7 @@ func emptyBody(r *http.Request) error {
 		return errSize
 	}
 	if n != 0 || err != nil {
-		return errInput
+		return models.ErrInput
 	}
 	return nil
 }
@@ -131,69 +136,62 @@ func jsonResponse(w http.ResponseWriter, status int, v any) {
 func writeError(w http.ResponseWriter, err error) {
 	status, code := 500, "internal_error"
 	switch {
-	case errors.Is(err, errConflict):
+	case errors.Is(err, models.ErrConflict):
 		status, code = 409, "already_exists"
-	case errors.Is(err, errInput):
+	case errors.Is(err, models.ErrInput):
 		status, code = 400, "invalid_input"
-	case errors.Is(err, errAuth):
+	case errors.Is(err, models.ErrAuth):
 		status, code = 401, "unauthorized"
 		w.Header().Set("WWW-Authenticate", "Bearer")
-	case errors.Is(err, errForbidden):
+	case errors.Is(err, models.ErrForbidden):
 		status, code = 403, "forbidden"
-	case errors.Is(err, errMissing):
+	case errors.Is(err, models.ErrMissing):
 		status, code = 404, "not_found"
 	case errors.Is(err, errMethod):
 		status, code = 405, "method_not_allowed"
 	case errors.Is(err, errSize):
 		status, code = 413, "body_too_large"
-	case errors.Is(err, errLocked):
+	case errors.Is(err, models.ErrLocked):
 		status, code = 423, "lease_unavailable"
-	case errors.Is(err, sqlite3.BUSY), errors.Is(err, sqlite3.LOCKED), errors.Is(err, driver.ErrBadConn), errors.Is(err, context.DeadlineExceeded):
+	case db.IsUnavailable(err):
 		status, code = 503, "unavailable"
 	}
 	if status >= 500 {
-		log.Printf("HTTP %d: %s", status, failureDescription(err))
+		log.Printf("HTTP %d: %s", status, db.FailureDescription(err))
 	}
 	jsonResponse(w, status, struct {
 		Error string `json:"error"`
 	}{code})
 }
 
-func (a *API) me(w http.ResponseWriter, r *http.Request, u Identity) error {
+func (a *handler) me(w http.ResponseWriter, r *http.Request, u models.Identity) error {
 	// The browser names its intended account before accepting this credential.
 	if expected := r.Header.Values("X-Expected-Email"); len(expected) != 0 {
 		if len(expected) != 1 {
-			return errAuth
+			return models.ErrAuth
 		}
 		_, domain, _ := strings.Cut(u.Email, "@")
-		id, err := identity(domain, expected[0])
+		id, err := models.ParseUserID(domain, expected[0])
 		if err != nil || id != u.ID {
-			return errAuth
+			return models.ErrAuth
 		}
 	}
-	teams, err := a.s.teams(r.Context(), &u.ID)
+	teams, err := a.s.Teams(r.Context(), &u.ID)
 	if err != nil {
 		return err
 	}
 	jsonResponse(w, 200, struct {
-		Identity
-		Teams []Team `json:"teams"`
+		models.Identity
+		Teams []models.Team `json:"teams"`
 	}{u, teams})
 	return nil
 }
-func (a *API) teams(w http.ResponseWriter, r *http.Request, _ Identity) error {
-	teams, err := a.s.teams(r.Context(), nil)
+
+func (a *handler) teams(w http.ResponseWriter, r *http.Request, _ models.Identity) error {
+	teams, err := a.s.Teams(r.Context(), nil)
 	if err != nil {
 		return err
 	}
 	jsonResponse(w, 200, teams)
 	return nil
-}
-
-func failureDescription(err error) string {
-	var dbErr *sqlite3.Error
-	if errors.As(err, &dbErr) {
-		return fmt.Sprintf("database error %d", dbErr.ExtendedCode())
-	}
-	return fmt.Sprintf("operation failed (%T)", err)
 }

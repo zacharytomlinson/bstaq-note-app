@@ -1,4 +1,4 @@
-package main
+package db
 
 import (
 	"context"
@@ -8,26 +8,16 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/zacharytomlinson/bstaq-note-app/pkg/models"
 )
 
-const maxTitleBytes = 200
-const maxContentBytes = 64 << 10
-
-type Text struct {
-	Title   string
-	Content string
-}
-
-func (t Text) valid() bool {
-	return validName(t.Title, maxTitleBytes) && len(t.Content) <= maxContentBytes
-}
-
-func (s *Store) createNote(ctx context.Context, u UserID, t Text) (Note, error) {
-	if !t.valid() {
-		return Note{}, errInput
+func (s *Store) CreateNote(ctx context.Context, u models.UserID, t models.Text) (models.Note, error) {
+	if !t.Valid() {
+		return models.Note{}, models.ErrInput
 	}
 	now := s.now().UTC()
-	n := Note{OwnerID: u, Title: t.Title, Content: t.Content, CreatedAt: now, UpdatedAt: now}
+	n := models.Note{OwnerID: u, Title: t.Title, Content: t.Content, CreatedAt: now, UpdatedAt: now}
 	err := s.db.WithContext(ctx).Create(&n).Error
 	return n, err
 }
@@ -36,31 +26,31 @@ const accessible = `(notes.owner_id = ? OR EXISTS (
 	SELECT 1 FROM note_shares s JOIN team_memberships m ON m.team_id = s.team_id
 	WHERE s.note_id = notes.id AND m.user_id = ?))`
 
-func (s *Store) read(ctx context.Context, u UserID, id NoteID) (Note, error) {
-	var n Note
+func (s *Store) ReadNote(ctx context.Context, u models.UserID, id models.NoteID) (models.Note, error) {
+	var n models.Note
 	err := s.db.WithContext(ctx).Select(noteFields).Where(accessible, u, u).Where("notes.id = ?", id).Take(&n).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return n, errMissing
+		return n, models.ErrMissing
 	}
 	return n, err
 }
 
-type sortBy uint8
+type NoteSort uint8
 
 const (
-	byUpdated sortBy = iota
-	byCreated
+	ByUpdated NoteSort = iota
+	ByCreated
 )
 
-type listOptions struct {
-	Team          *TeamID
+type NoteListOptions struct {
+	Team          *models.TeamID
 	Owned         bool
-	Sort          sortBy
+	Sort          NoteSort
 	Asc           bool
 	Limit, Offset int
 }
 
-func (s *Store) list(ctx context.Context, u UserID, o listOptions) ([]Note, error) {
+func (s *Store) ListNotes(ctx context.Context, u models.UserID, o NoteListOptions) ([]models.Note, error) {
 	db := s.db.WithContext(ctx).Select(noteFields).Where(accessible, u, u)
 	if o.Owned {
 		db = db.Where("owner_id = ?", u)
@@ -69,11 +59,11 @@ func (s *Store) list(ctx context.Context, u UserID, o listOptions) ([]Note, erro
 		db = db.Where("EXISTS (SELECT 1 FROM note_shares f WHERE f.note_id=notes.id AND f.team_id=?)", *o.Team)
 	}
 	column := "updated_at"
-	if o.Sort == byCreated {
+	if o.Sort == ByCreated {
 		column = "created_at"
 	}
 	db = db.Order(clause.OrderByColumn{Column: clause.Column{Name: column}, Desc: !o.Asc}).Order("id ASC")
-	notes := []Note{}
+	notes := []models.Note{}
 	err := db.Limit(o.Limit).Offset(o.Offset).Find(&notes).Error
 	return notes, err
 }
@@ -89,10 +79,10 @@ const (
 
 func (p permission) require(minimum permission) error {
 	if p == hidden {
-		return errMissing
+		return models.ErrMissing
 	}
 	if p < minimum {
-		return errForbidden
+		return models.ErrForbidden
 	}
 	return nil
 }
@@ -103,17 +93,18 @@ const grantSQL = `CASE WHEN owner_id = ? THEN 3 ELSE COALESCE((
 ),0) END`
 
 // Call inside the same transaction as the action being authorized.
-func grant(tx *gorm.DB, u UserID, id NoteID) (permission, error) {
+func grant(tx *gorm.DB, u models.UserID, id models.NoteID) (permission, error) {
 	var p permission
 	row := tx.Raw("SELECT "+grantSQL+" FROM notes WHERE id=?", u, u, id).Row()
 	err := row.Scan(&p)
 	if errors.Is(err, sql.ErrNoRows) {
-		return hidden, errMissing
+		return hidden, models.ErrMissing
 	}
 	return p, err
 }
-func (s *Store) shares(ctx context.Context, u UserID, id NoteID) ([]NoteShare, error) {
-	shares := []NoteShare{}
+
+func (s *Store) Shares(ctx context.Context, u models.UserID, id models.NoteID) ([]models.NoteShare, error) {
+	shares := []models.NoteShare{}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		p, err := grant(tx, u, id)
 		if err != nil {
@@ -126,7 +117,8 @@ func (s *Store) shares(ctx context.Context, u UserID, id NoteID) ([]NoteShare, e
 	}, &sql.TxOptions{ReadOnly: true})
 	return shares, err
 }
-func (s *Store) share(ctx context.Context, u UserID, id NoteID, team TeamID, edit *bool) error {
+
+func (s *Store) SetShare(ctx context.Context, u models.UserID, id models.NoteID, team models.TeamID, edit *bool) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		p, err := grant(tx, u, id)
 		if err != nil {
@@ -136,12 +128,12 @@ func (s *Store) share(ctx context.Context, u UserID, id NoteID, team TeamID, edi
 			return err
 		}
 		if edit == nil {
-			return tx.Where("note_id=? AND team_id=?", id, team).Delete(&NoteShare{}).Error
+			return tx.Where("note_id=? AND team_id=?", id, team).Delete(&models.NoteShare{}).Error
 		}
-		row := NoteShare{NoteID: id, TeamID: team, CanEdit: *edit}
+		row := models.NoteShare{NoteID: id, TeamID: team, CanEdit: *edit}
 		err = tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "note_id"}, {Name: "team_id"}}, DoUpdates: clause.AssignmentColumns([]string{"can_edit"})}).Create(&row).Error
 		if errors.Is(err, sqlite3.CONSTRAINT_FOREIGNKEY) {
-			return errMissing
+			return models.ErrMissing
 		}
 		return err
 	})
