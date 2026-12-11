@@ -13,8 +13,8 @@ import (
 
 const maxRequestBytes = 128 << 10
 
-func body(w http.ResponseWriter, r *http.Request, v any) error {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+func body(r *http.Request, v any) error {
+	raw, err := io.ReadAll(r.Body)
 	var size *http.MaxBytesError
 	if errors.As(err, &size) {
 		return errSize
@@ -32,12 +32,12 @@ func body(w http.ResponseWriter, r *http.Request, v any) error {
 	}
 	return nil
 }
-func noteText(w http.ResponseWriter, r *http.Request) (Text, error) {
+func noteText(r *http.Request) (Text, error) {
 	var in struct {
 		Title   *string `json:"title"`
 		Content *string `json:"content"`
 	}
-	if err := body(w, r, &in); err != nil {
+	if err := body(r, &in); err != nil {
 		return Text{}, err
 	}
 	if in.Title == nil || in.Content == nil {
@@ -55,7 +55,7 @@ func noteID(r *http.Request) (NoteID, error) {
 }
 
 func (a *API) create(w http.ResponseWriter, r *http.Request, u Identity) error {
-	t, err := noteText(w, r)
+	t, err := noteText(r)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (a *API) changeShare(w http.ResponseWriter, r *http.Request, u Identity) er
 		CanEdit *bool `json:"can_edit"`
 	}
 	if r.Method == "PUT" {
-		if err := body(w, r, &in); err != nil {
+		if err := body(r, &in); err != nil {
 			return err
 		}
 		if in.CanEdit == nil {

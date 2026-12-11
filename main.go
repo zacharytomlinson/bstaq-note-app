@@ -19,12 +19,21 @@ func run(ctx context.Context, args []string) error {
 	domain := flags.String("domain", "", "organization email domain (required)")
 	lease := flags.Duration("lease", 15*time.Minute, "editing lease duration")
 	addr := flags.String("listen", "127.0.0.1:8080", "HTTP listen address")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "Usage: bstaq-note-app [flags] COMMAND [arguments]")
+		fmt.Fprintln(flags.Output(), "Commands: init, serve, user-create EMAIL, user-rotate EMAIL, team-create NAME, member-add EMAIL TEAM_ID, member-remove EMAIL TEAM_ID")
+		flags.PrintDefaults()
+	}
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	args = flags.Args()
 	if len(args) == 0 {
 		return errors.New("expected init, serve, user-create, user-rotate, team-create, member-add or member-remove")
+	}
+	arity := map[string]int{"init": 1, "serve": 1, "user-create": 2, "user-rotate": 2, "team-create": 2, "member-add": 3, "member-remove": 3}
+	if len(args) != arity[args[0]] {
+		return errors.New("unknown command or incorrect arguments (see -help)")
 	}
 	s, err := openStore(ctx, *path, *domain, *lease)
 	if err != nil {
@@ -33,41 +42,30 @@ func run(ctx context.Context, args []string) error {
 	defer s.pool.Close()
 	switch args[0] {
 	case "init":
-		if len(args) == 1 {
-			return nil
-		}
+		return nil
 	case "serve":
-		if len(args) == 1 {
-			return serve(ctx, *addr, s)
-		}
+		return serve(ctx, *addr, s)
 	case "user-create", "user-rotate":
-		if len(args) == 2 {
-			t, err := s.provision(ctx, args[1], args[0] == "user-rotate")
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Println(t.encode())
+		t, err := s.provision(ctx, args[1], args[0] == "user-rotate")
+		if err != nil {
 			return err
 		}
+		_, err = fmt.Println(t.encode())
+		return err
 	case "team-create":
-		if len(args) == 2 {
-			t, err := s.createTeam(ctx, args[1])
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Println(t.ID)
+		t, err := s.createTeam(ctx, args[1])
+		if err != nil {
 			return err
 		}
-	case "member-add", "member-remove":
-		if len(args) == 3 {
-			id, err := positiveID(args[2])
-			if err != nil {
-				return err
-			}
-			return s.membership(ctx, args[1], TeamID(id), args[0] == "member-add")
+		_, err = fmt.Println(t.ID)
+		return err
+	default: // member-add or member-remove
+		id, err := positiveID(args[2])
+		if err != nil {
+			return err
 		}
+		return s.membership(ctx, args[1], TeamID(id), args[0] == "member-add")
 	}
-	return errors.New("unknown command or incorrect arguments")
 }
 
 func serve(ctx context.Context, addr string, s *Store) error {

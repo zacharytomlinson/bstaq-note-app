@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -19,13 +20,14 @@ type endpoint func(http.ResponseWriter, *http.Request, Identity) error
 
 func newAPI(s *Store) *API {
 	a := &API{s, http.NewServeMux()}
-	a.route("/notes", map[string]endpoint{"POST": a.create, "GET": a.list})
-	a.route("/notes/{id}", map[string]endpoint{"GET": a.read, "PUT": a.replace, "DELETE": a.deleteNote})
-	a.route("/notes/{id}/lock", map[string]endpoint{"POST": a.acquire, "PUT": a.renew, "DELETE": a.release})
-	a.route("/notes/{id}/shares", map[string]endpoint{"GET": a.shares})
-	a.route("/notes/{id}/shares/{team}", map[string]endpoint{"PUT": a.changeShare, "DELETE": a.changeShare})
-	a.route("/me", map[string]endpoint{"GET": a.me})
-	a.route("/teams", map[string]endpoint{"GET": a.teams})
+	a.route("/notes", map[string]endpoint{"POST": a.create, "GET": withoutBody(a.list)})
+	a.route("/notes/{id}", map[string]endpoint{"GET": withoutBody(a.read), "PUT": a.replace, "DELETE": withoutBody(a.deleteNote)})
+	a.route("/notes/{id}/lock", map[string]endpoint{"POST": withoutBody(a.acquire), "PUT": withoutBody(a.renew), "DELETE": withoutBody(a.release)})
+	a.route("/notes/{id}/shares", map[string]endpoint{"GET": withoutBody(a.shares)})
+	a.route("/notes/{id}/shares/{team}", map[string]endpoint{"PUT": a.changeShare, "DELETE": withoutBody(a.changeShare)})
+	a.mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { writeError(w, errMissing) })
+	a.route("/me", map[string]endpoint{"GET": withoutBody(a.me)})
+	a.route("/teams", map[string]endpoint{"GET": withoutBody(a.teams)})
 	return a
 }
 
@@ -53,10 +55,15 @@ type identityKey struct{}
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	if r.URL.Path == "/health" {
 		if r.Method != "GET" {
 			w.Header().Set("Allow", "GET")
 			writeError(w, errMethod)
+			return
+		}
+		if err := emptyBody(r); err != nil {
+			writeError(w, err)
 			return
 		}
 		if err := a.s.pool.PingContext(r.Context()); err != nil {
@@ -79,12 +86,29 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if _, pattern := a.mux.Handler(r); pattern == "" {
-		writeError(w, errMissing)
-		return
-	}
 	a.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, user)))
 }
+func withoutBody(h endpoint) endpoint {
+	return func(w http.ResponseWriter, r *http.Request, u Identity) error {
+		if err := emptyBody(r); err != nil {
+			return err
+		}
+		return h(w, r, u)
+	}
+}
+
+func emptyBody(r *http.Request) error {
+	n, err := io.Copy(io.Discard, r.Body)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return errSize
+	}
+	if n != 0 || err != nil {
+		return errInput
+	}
+	return nil
+}
+
 func jsonResponse(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)

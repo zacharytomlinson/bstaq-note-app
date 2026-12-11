@@ -38,7 +38,7 @@ const accessible = `(notes.owner_id = ? OR EXISTS (
 
 func (s *Store) read(ctx context.Context, u UserID, id NoteID) (Note, error) {
 	var n Note
-	err := s.db.WithContext(ctx).Where(accessible, u, u).Where("notes.id = ?", id).Take(&n).Error
+	err := s.db.WithContext(ctx).Select(noteFields).Where(accessible, u, u).Where("notes.id = ?", id).Take(&n).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return n, errMissing
 	}
@@ -61,7 +61,7 @@ type listOptions struct {
 }
 
 func (s *Store) list(ctx context.Context, u UserID, o listOptions) ([]Note, error) {
-	db := s.db.WithContext(ctx).Where(accessible, u, u)
+	db := s.db.WithContext(ctx).Select(noteFields).Where(accessible, u, u)
 	if o.Owned {
 		db = db.Where("owner_id = ?", u)
 	}

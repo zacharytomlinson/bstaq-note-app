@@ -65,7 +65,7 @@ func (a *API) replace(w http.ResponseWriter, r *http.Request, u Identity) error 
 	if err != nil {
 		return err
 	}
-	t, err := noteText(w, r)
+	t, err := noteText(r)
 	if err != nil {
 		return err
 	}
