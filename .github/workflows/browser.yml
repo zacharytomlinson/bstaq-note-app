@@ -13,5 +13,7 @@ jobs:
           go-version-file: go.mod
       - name: Build Linux executable
         run: CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/notes" .
+      - name: Ensure the Linux desktop opener is available
+        run: command -v xdg-open || (sudo apt-get update -qq && sudo apt-get install -y xdg-utils)
       - name: Exercise the embedded UI in three Chrome profiles
         run: python3 scripts/browser_smoke.py "$RUNNER_TEMP/notes"
