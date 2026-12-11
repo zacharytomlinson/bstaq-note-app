@@ -5,6 +5,7 @@ import os
 import socket
 import shutil
 import signal
+import select
 import subprocess
 import sys
 import time
@@ -134,9 +135,14 @@ def exercise(executable):
         pid = int(wait(pid_file.read_text, "xdg-open to invoke the configured browser"))
         def stop_browser():
             try:
-                os.kill(pid, signal.SIGTERM)
+                fd = os.pidfd_open(pid)
             except ProcessLookupError:
-                pass
+                return
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+                assert select.select([fd], [], [], 10)[0], "Chrome did not finish writing its profile"
+            finally:
+                os.close(fd)
         stack.callback(stop_browser)
         port_file = profile / "DevToolsActivePort"
         port = wait(port_file.read_text, "Chrome to start").splitlines()[0]
