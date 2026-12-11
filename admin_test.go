@@ -79,7 +79,9 @@ func TestMigrateVersionOne(t *testing.T) {
 	}
 	user := newSecret()
 	lock := newSecret()
-	now := time.Now().UTC()
+	// The v1 writer persisted nine fractional digits, including trailing zeroes.
+	const v1Time = "2006-01-02T15:04:05.000000000Z07:00"
+	now := time.Date(2026, 4, 1, 12, 0, 0, 120000000, time.UTC)
 	for _, q := range []string{"INSERT INTO organizations VALUES(1,'example.org')", "INSERT INTO teams(id,name) VALUES(2,'Editors')"} {
 		if _, err = db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -88,7 +90,7 @@ func TestMigrateVersionOne(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO users VALUES('ada','ada@example.org',?)", user.digest()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO notes VALUES(7,'ada','Legacy','body',?,?, 'ada',?,?)", now, now, lock.digest(), now.Add(time.Hour)); err != nil {
+	if _, err = db.Exec("INSERT INTO notes VALUES(7,'ada','Legacy','body',?,?, 'ada',?,?)", now.Format(v1Time), now.Format(v1Time), lock.digest(), now.Add(time.Hour).Format(v1Time)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO note_shares VALUES(7,2,1); INSERT INTO team_memberships VALUES('ada',2)"); err != nil {
@@ -100,6 +102,7 @@ func TestMigrateVersionOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.pool.Close()
+	s.now = func() time.Time { return now }
 	f := fixture{s: s, api: newAPI(s)}
 	if me := f.call(t, 200, "GET", "/me", user.encode(), "", ""); !strings.Contains(me, `"admin":false`) || !strings.Contains(me, "Editors") {
 		t.Fatal("legacy capabilities changed")
