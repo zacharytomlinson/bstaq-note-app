@@ -1,0 +1,188 @@
+"""Exercise the shipped UI with ChromeDriver, Python 3, and the Linux executable."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+
+def wait(check, description):
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        try:
+            result = check()
+            if result:
+                return result
+        except (ConnectionError, URLError, FileNotFoundError):
+            pass
+        time.sleep(0.05)
+    raise AssertionError("Timed out waiting for " + description)
+
+
+def driver(path, method="GET", data=None):
+    raw = None if data is None else json.dumps(data).encode()
+    request = Request("http://127.0.0.1:9515" + path, raw, method=method,
+                      headers={"Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=15) as response:
+            return json.load(response)["value"]
+    except HTTPError as err:
+        # WebDriver diagnostics can contain the contents of credential inputs.
+        raise RuntimeError("WebDriver failed on " + path.split("/")[-1]) from err
+
+
+class Browser:
+    def __init__(self, stack, url):
+        caps = {"browserName": "chrome", "goog:chromeOptions": {"args": ["--headless=new", "--disable-dev-shm-usage", "--window-size=1280,960"]}}
+        result = driver("/session", "POST", {"capabilities": {"alwaysMatch": caps}})
+        self.path = "/session/" + result["sessionId"]
+        stack.callback(driver, self.path, "DELETE")
+        driver(self.path + "/url", "POST", {"url": url})
+
+    def js(self, source, *args):
+        return driver(self.path + "/execute/sync", "POST", {"script": source, "args": args})
+
+    def ready(self, selector):
+        wait(lambda: self.js("""const e=document.querySelector(arguments[0]);
+          return !!(e && e.getClientRects().length && !e.disabled && !e.closest('[inert]'));""", selector), selector)
+
+    def click(self, selector):
+        self.ready(selector)
+        element = driver(self.path + "/element", "POST", {"using": "css selector", "value": selector})
+        driver(self.path + "/element/" + next(iter(element.values())) + "/click", "POST", {})
+
+    def fill(self, selector, value):
+        self.ready(selector)
+        self.js("""const e=document.querySelector(arguments[0]); e.value=arguments[1];
+          e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));""", selector, value)
+
+    def value(self, selector):
+        self.ready(selector)
+        return self.js("return document.querySelector(arguments[0]).value", selector)
+
+    def text(self, selector, text):
+        wait(lambda: self.js("""const e=document.querySelector(arguments[0]);
+          return !!(e && e.getClientRects().length && e.textContent.includes(arguments[1]));""", selector, text), selector + " update")
+
+    def issued(self):
+        key = self.value("#issuedValue")
+        self.click("#dismiss")
+        return key
+
+
+def start(stack, args, **kwargs):
+    proc = subprocess.Popen(args, **kwargs)
+    def stop():
+        if proc.poll() is None:
+            proc.terminate()
+        proc.wait(timeout=15)
+    stack.callback(stop)
+    return proc
+
+
+def check_drain(proc, base, bearer):
+    address = ("127.0.0.1", urlsplit(base).port)
+    body = b'{"title":"Drained","content":""}'
+    with socket.create_connection(address, timeout=5) as conn, conn.makefile("rb") as reader:
+        headers = (f"POST /notes HTTP/1.1\r\nHost: {address[0]}:{address[1]}\r\n"
+                   f"Authorization: Bearer {bearer}\r\nContent-Length: {len(body)}\r\n"
+                   "Expect: 100-continue\r\nConnection: close\r\n\r\n")
+        conn.sendall(headers.encode())
+        assert b"100 Continue" in reader.readline()
+        assert reader.readline() == b"\r\n"
+        proc.terminate()
+        def closed():
+            try:
+                with socket.create_connection(address, timeout=1):
+                    return False
+            except ConnectionRefusedError:
+                return True
+        wait(closed, "shutdown to stop accepting requests")
+        conn.sendall(body)
+        assert b"201 Created" in reader.readline()
+    assert proc.wait(timeout=15) == 0
+    print("SIGTERM drained an accepted note creation.", flush=True)
+
+
+def exercise(executable):
+    with TemporaryDirectory() as directory, ExitStack() as stack:
+        root = Path(directory)
+        # Capture the desktop handoff without sending the setup fragment to a log.
+        launcher = root / "xdg-open"
+        launcher.write_text('#!/bin/sh\nprintf "%s" "$1" > "$LAUNCH_FILE"\nexit 1\n')
+        launcher.chmod(0o700)
+        capture = root / "target"
+        env = dict(os.environ, PATH=directory+":"+os.environ["PATH"], XDG_CONFIG_HOME=directory, LAUNCH_FILE=str(capture))
+        proc = start(stack, [executable], cwd=root, env=env)
+        target = wait(capture.read_text, "zero-argument browser handoff")
+        base, marker, code = target.partition("#setup=")
+        assert marker and code and base.startswith("http://127.0.0.1:")
+        start(stack, ["chromedriver", "--port=9515"], stdout=subprocess.DEVNULL)
+        wait(lambda: driver("/status")["ready"], "ChromeDriver")
+        admin = Browser(stack, target)
+        admin.fill("#domain", "example.org")
+        admin.fill("#firstEmail", "admin@example.org")
+        admin.click("#setupForm button")
+        admin.issued()
+        admin.click("#toAdmin")
+        keys = {}
+        for name in ["alice","bob"]:
+            admin.fill("#userEmail", name+"@example.org")
+            admin.click("#userForm button")
+            keys[name] = admin.issued()
+        admin.fill("#teamName", "Writing")
+        admin.click("#teamForm button")
+        admin.fill("#userSelect","bob@example.org")
+        admin.click("#addMember")
+        admin.text("#memberOf","Writing")
+        print("Administrator provisioned two users and assigned Bob to Writing.", flush=True)
+
+        alice, bob = (Browser(stack, base) for _ in range(2))
+        for name, browser in [("alice", alice), ("bob", bob)]:
+            browser.fill("#credential",keys[name])
+            browser.click("#loginForm button")
+            browser.text("#who",name+"@example.org")
+        alice.click("#newNote")
+        alice.fill("#title","Handoff")
+        alice.fill("#content","First draft")
+        alice.click("#save")
+        alice.click("#sharing")
+        alice.fill("#grant","edit")
+        alice.click("#shareForm button")
+        alice.text("#shares","Can edit")
+        bob.click("#refresh")
+        bob.click(".note-item")
+        bob.click("#edit")
+        assert bob.value("#content") == "First draft"
+        alice.click("#edit")
+        alice.text("#status","Another editing session")
+        bob.fill("#content","Revised draft")
+        admin.click("#removeMember")
+        admin.text("#memberOf","No team memberships")
+        bob.click("#save")
+        bob.text("#status","draft is still in the editor")
+        assert bob.value("#content") == "Revised draft"
+        admin.click("#addMember")
+        admin.text("#memberOf","Writing")
+        bob.click("#renew")
+        bob.text("#status","Lease renewed")
+        bob.click("#save")
+        bob.text("#status","Note saved")
+        bob.click("#finish")
+        alice.click("#edit")
+        assert alice.value("#content") == "Revised draft"
+        alice.click("#finish")
+        print("Competing lease rejected; failed save preserved the draft; restored membership allowed renewal and save; next acquisition returned the revision.", flush=True)
+        check_drain(proc, base, keys["alice"])
+
+
+if __name__ == "__main__":
+    exercise(str(Path(sys.argv[1]).resolve()))
