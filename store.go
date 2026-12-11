@@ -35,12 +35,14 @@ func (d *Digest) Scan(src any) error {
 }
 
 type Organization struct {
-	ID     uint8  `gorm:"primaryKey;autoIncrement:false;check:id = 1"`
-	Domain string `gorm:"not null"`
+	ID            uint8  `gorm:"primaryKey;autoIncrement:false;check:id = 1"`
+	Domain        string `gorm:"not null"`
+	SetupComplete bool   `gorm:"not null;default:false"`
 }
 type User struct {
 	ID             UserID `gorm:"primaryKey;not null"`
 	Email          string `gorm:"unique;not null"`
+	Admin          bool   `gorm:"not null;default:false"`
 	CredentialHash Digest `gorm:"type:blob;unique;not null;check:length(credential_hash) = 32"`
 }
 type Team struct {
@@ -83,11 +85,10 @@ type NoteShare struct {
 }
 
 type Store struct {
-	db     *gorm.DB
-	pool   *sql.DB
-	domain string
-	now    func() time.Time
-	lease  time.Duration
+	db    *gorm.DB
+	pool  *sql.DB
+	now   func() time.Time
+	lease time.Duration
 }
 
 var domainPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
@@ -105,7 +106,7 @@ func validDomain(s string) bool {
 }
 
 func openStore(ctx context.Context, path, domain string, lease time.Duration) (*Store, error) {
-	if !validDomain(domain) {
+	if domain != "" && !validDomain(domain) {
 		return nil, errors.New("provide a valid ASCII organization domain")
 	}
 	if lease <= 0 {
@@ -137,7 +138,7 @@ func openStore(ctx context.Context, path, domain string, lease time.Duration) (*
 		return nil, err
 	}
 	pool.SetMaxOpenConns(1)
-	s := &Store{db, pool, domain, time.Now, lease}
+	s := &Store{db, pool, time.Now, lease}
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var version int
 		if err := tx.Raw("PRAGMA user_version").Scan(&version).Error; err != nil {
@@ -148,26 +149,52 @@ func openStore(ctx context.Context, path, domain string, lease time.Duration) (*
 			if err := tx.AutoMigrate(&Organization{}, &User{}, &Team{}, &TeamMembership{}, &storedNote{}, &NoteShare{}); err != nil {
 				return err
 			}
-			if err := tx.Create(&Organization{1, domain}).Error; err != nil {
-				return err
-			}
-			return tx.Exec("PRAGMA user_version = 1").Error
 		case 1:
-			var org Organization
-			if err := tx.First(&org, 1).Error; err != nil {
+			// Additive migration keeps active leases, grants and identifier sequences.
+			if err := tx.Exec("ALTER TABLE users ADD COLUMN admin numeric NOT NULL DEFAULT 0").Error; err != nil {
 				return err
 			}
-			if org.Domain != domain {
-				return errors.New("configured domain conflicts with the initialized database")
+			if err := tx.Exec("ALTER TABLE organizations ADD COLUMN setup_complete numeric NOT NULL DEFAULT 0").Error; err != nil {
+				return err
 			}
-			return nil
+		case 2:
 		default:
 			return fmt.Errorf("unsupported database schema version %d", version)
 		}
+		if version < 2 {
+			if err := tx.Exec("PRAGMA user_version=2").Error; err != nil {
+				return err
+			}
+		}
+		if domain == "" {
+			return nil
+		}
+		org, err := organization(tx)
+		if err != nil {
+			return err
+		}
+		if org == nil {
+			return tx.Create(&Organization{ID: 1, Domain: domain}).Error
+		}
+		if org.Domain != domain {
+			return errDomainConflict
+		}
+		return nil
 	})
 	if err != nil {
 		pool.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+var errDomainConflict = errors.New("configured domain conflicts with the initialized database")
+
+func organization(db *gorm.DB) (*Organization, error) {
+	var org Organization
+	err := db.Take(&org, 1).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &org, err
 }

@@ -19,7 +19,7 @@ import (
 func TestDomainRotationAndStorage(t *testing.T) {
 	f := newFixture(t)
 	for _, email := range []string{"outside@sub.example.org", "outside@example.org.evil", "foo@@example.org", "a..b@example.org", "é@example.org", "a@Ｅxample.org"} {
-		if _, err := f.s.provision(t.Context(), email, false); !errors.Is(err, errInput) {
+		if _, err := f.s.createUser(t.Context(), email, false); !errors.Is(err, errInput) {
 			t.Fatalf("%q: %v", email, err)
 		}
 	}
@@ -28,7 +28,7 @@ func TestDomainRotationAndStorage(t *testing.T) {
 		t.Fatal("conflicting startup succeeded")
 	}
 	old := f.user(t, "A.b+TAG")
-	now, err := f.s.provision(t.Context(), "a.B+tAg@EXAMPLE.ORG", true)
+	now, err := f.s.rotateCredential(t.Context(), "a.B+tAg@EXAMPLE.ORG")
 	if err != nil {
 		t.Fatal(err)
 	}

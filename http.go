@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -13,13 +14,15 @@ import (
 )
 
 type API struct {
-	s   *Store
-	mux *http.ServeMux
+	s      *Store
+	mux    *http.ServeMux
+	invite *setupInvite
 }
 type endpoint func(http.ResponseWriter, *http.Request, Identity) error
 
 func newAPI(s *Store) *API {
-	a := &API{s, http.NewServeMux()}
+	a := &API{s: s, mux: http.NewServeMux()}
+	a.adminRoutes()
 	a.route("/notes", map[string]endpoint{"POST": a.create, "GET": withoutBody(a.list)})
 	a.route("/notes/{id}", map[string]endpoint{"GET": withoutBody(a.read), "PUT": a.replace, "DELETE": withoutBody(a.deleteNote)})
 	a.route("/notes/{id}/lock", map[string]endpoint{"POST": withoutBody(a.acquire), "PUT": withoutBody(a.renew), "DELETE": withoutBody(a.release)})
@@ -56,6 +59,12 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
+	if r.URL.Path == "/setup" {
+		if err := a.setup(w, r); err != nil {
+			writeError(w, err)
+		}
+		return
+	}
 	if r.URL.Path == "/health" {
 		if r.Method != "GET" {
 			w.Header().Set("Allow", "GET")
@@ -117,6 +126,8 @@ func jsonResponse(w http.ResponseWriter, status int, v any) {
 func writeError(w http.ResponseWriter, err error) {
 	status, code := 500, "internal_error"
 	switch {
+	case errors.Is(err, errConflict):
+		status, code = 409, "already_exists"
 	case errors.Is(err, errInput):
 		status, code = 400, "invalid_input"
 	case errors.Is(err, errAuth):
@@ -134,6 +145,15 @@ func writeError(w http.ResponseWriter, err error) {
 		status, code = 423, "lease_unavailable"
 	case errors.Is(err, sqlite3.BUSY), errors.Is(err, sqlite3.LOCKED), errors.Is(err, driver.ErrBadConn), errors.Is(err, context.DeadlineExceeded):
 		status, code = 503, "unavailable"
+	}
+	if status >= 500 {
+		// Error strings may include bound SQL data, paths or request text.
+		var dbErr *sqlite3.Error
+		if errors.As(err, &dbErr) {
+			log.Printf("HTTP %d: database error %d", status, dbErr.ExtendedCode())
+		} else {
+			log.Printf("HTTP %d: operation failed (%T)", status, err)
+		}
 	}
 	jsonResponse(w, status, struct {
 		Error string `json:"error"`

@@ -38,7 +38,7 @@ func (f *fixture) open(t *testing.T) {
 }
 func (f *fixture) user(t *testing.T, local string) string {
 	t.Helper()
-	v, err := f.s.provision(t.Context(), local+"@example.org", false)
+	v, err := f.s.createUser(t.Context(), local+"@example.org", false)
 	if err != nil {
 		t.Fatal(err)
 	}

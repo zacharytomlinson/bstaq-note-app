@@ -17,6 +17,7 @@ import (
 )
 
 var (
+	errConflict  = errors.New("identity or name already exists")
 	errInput     = errors.New("invalid input")
 	errAuth      = errors.New("invalid bearer credential")
 	errForbidden = errors.New("insufficient permission")
@@ -42,9 +43,9 @@ func decodeSecret(s string) (secret, bool) {
 
 var localPattern = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+)*$`)
 
-func (s *Store) identity(email string) (UserID, error) {
+func identity(orgDomain, email string) (UserID, error) {
 	local, domain, ok := strings.Cut(email, "@")
-	if !ok || len(email) > 254 || len(local) > 64 || !validDomain(domain) || !strings.EqualFold(domain, s.domain) || !localPattern.MatchString(local) {
+	if !ok || len(email) > 254 || len(local) > 64 || !validDomain(domain) || !strings.EqualFold(domain, orgDomain) || !localPattern.MatchString(local) {
 		return "", errInput
 	}
 	return UserID(strings.ToLower(local)), nil
@@ -63,29 +64,33 @@ func validName(s string, limit int) bool {
 	return utf8.ValidString(s) && len(s) <= limit && strings.TrimSpace(s) != ""
 }
 
-func (s *Store) provision(ctx context.Context, email string, rotate bool) (secret, error) {
-	id, err := s.identity(email)
+func (s *Store) createUser(ctx context.Context, email string, admin bool) (secret, error) {
+	id, err := s.userID(ctx, email)
 	if err != nil {
 		return secret{}, err
 	}
 	token := newSecret()
-	db := s.db.WithContext(ctx)
-	if rotate {
-		r := db.Model(&User{}).Where("id = ?", id).UpdateColumn("credential_hash", token.digest())
-		if r.Error != nil {
-			return secret{}, r.Error
-		}
-		if r.RowsAffected != 1 {
-			return secret{}, errMissing
-		}
-	} else {
-		err = db.Create(&User{ID: id, Email: string(id) + "@" + s.domain, CredentialHash: token.digest()}).Error
-		if errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY) || errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
-			return secret{}, errors.New("user already exists")
-		}
-		if err != nil {
-			return secret{}, err
-		}
+	err = s.db.WithContext(ctx).Create(&User{ID: id, Email: strings.ToLower(email), Admin: admin, CredentialHash: token.digest()}).Error
+	if errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY) || errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
+		return secret{}, errConflict
+	}
+	if err != nil {
+		return secret{}, err
+	}
+	return token, nil
+}
+func (s *Store) rotateCredential(ctx context.Context, email string) (secret, error) {
+	id, err := s.userID(ctx, email)
+	if err != nil {
+		return secret{}, err
+	}
+	token := newSecret()
+	result := s.db.WithContext(ctx).Model(&User{}).Where("id=?", id).UpdateColumn("credential_hash", token.digest())
+	if result.Error != nil {
+		return secret{}, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return secret{}, errMissing
 	}
 	return token, nil
 }
@@ -93,11 +98,12 @@ func (s *Store) provision(ctx context.Context, email string, rotate bool) (secre
 type Identity struct {
 	ID    UserID `json:"id"`
 	Email string `json:"email"`
+	Admin bool   `json:"admin"`
 }
 
 func (s *Store) authenticate(ctx context.Context, t secret) (Identity, error) {
 	var user Identity
-	err := s.db.WithContext(ctx).Model(&User{}).Select("id", "email").Where("credential_hash = ?", t.digest()).Take(&user).Error
+	err := s.db.WithContext(ctx).Model(&User{}).Select("id", "email", "admin").Where("credential_hash = ?", t.digest()).Take(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Identity{}, errAuth
 	}
@@ -111,12 +117,12 @@ func (s *Store) createTeam(ctx context.Context, name string) (Team, error) {
 	t := Team{Name: name}
 	err := s.db.WithContext(ctx).Create(&t).Error
 	if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
-		return Team{}, errors.New("team already exists")
+		return Team{}, errConflict
 	}
 	return t, err
 }
 func (s *Store) membership(ctx context.Context, email string, team TeamID, add bool) error {
-	id, err := s.identity(email)
+	id, err := s.userID(ctx, email)
 	if err != nil {
 		return err
 	}
@@ -139,4 +145,15 @@ func (s *Store) teams(ctx context.Context, member *UserID) ([]Team, error) {
 	}
 	err := query.Find(&teams).Error
 	return teams, err
+}
+
+func (s *Store) userID(ctx context.Context, email string) (UserID, error) {
+	org, err := organization(s.db.WithContext(ctx))
+	if err != nil {
+		return "", err
+	}
+	if org == nil {
+		return "", errInput
+	}
+	return identity(org.Domain, email)
 }

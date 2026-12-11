@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -44,9 +45,14 @@ func run(ctx context.Context, args []string) error {
 	case "init":
 		return nil
 	case "serve":
-		return serve(ctx, *addr, s)
+		return serve(ctx, *addr, *path, s)
 	case "user-create", "user-rotate":
-		t, err := s.provision(ctx, args[1], args[0] == "user-rotate")
+		var t secret
+		if args[0] == "user-rotate" {
+			t, err = s.rotateCredential(ctx, args[1])
+		} else {
+			t, err = s.createUser(ctx, args[1], false)
+		}
 		if err != nil {
 			return err
 		}
@@ -68,14 +74,24 @@ func run(ctx context.Context, args []string) error {
 	}
 }
 
-func serve(ctx context.Context, addr string, s *Store) error {
+func serve(ctx context.Context, addr, dbPath string, s *Store) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: newAPI(s), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
-		WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
-		BaseContext: func(net.Listener) context.Context { return ctx }}
+	defer listener.Close()
+	api := newAPI(s)
+	invite, _, err := invitation(ctx, s, dbPath)
+	if err != nil {
+		return err
+	}
+	if invite != nil {
+		defer os.Remove(invite.file)
+		fmt.Fprintf(os.Stderr, "Local setup code file beside the database: %s\n", filepath.Base(invite.file))
+	}
+	api.invite = invite
+	server := &http.Server{Handler: api, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.Serve(listener) }()
 	select {
