@@ -154,7 +154,7 @@ def exercise(executable):
         admin.fill("#domain", "example.org")
         admin.fill("#firstEmail", "admin@example.org")
         admin.click("#setupForm button")
-        admin.issued()
+        admin_key = admin.issued()
         admin.click("#toAdmin")
         keys = {}
         for name in ["alice","bob"]:
@@ -170,6 +170,7 @@ def exercise(executable):
 
         alice, bob = (Browser(stack, base) for _ in range(2))
         for name, browser in [("alice", alice), ("bob", bob)]:
+            browser.fill("#loginEmail",name+"@example.org")
             browser.fill("#credential",keys[name])
             browser.click("#loginForm button")
             browser.text("#who",name+"@example.org")
@@ -205,6 +206,11 @@ def exercise(executable):
         alice.click("#finish")
         print("Competing lease rejected; failed save preserved the draft; restored membership allowed renewal and save; next acquisition returned the revision.", flush=True)
         admin.click("#signout")
+        admin.fill("#loginEmail", "Bob@EXAMPLE.org")
+        admin.fill("#credential", admin_key)
+        admin.click("#loginForm button")
+        admin.text("#status", "email address and access credential do not match")
+        assert admin.js("return me === null && bearer === null && document.querySelector('#account').hidden")
         admin.fill("#credential", keys["bob"])
         admin.click("#loginForm button")
         admin.text("#who", "bob@example.org")

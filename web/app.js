@@ -31,7 +31,7 @@ class APIError extends Error {
 }
 async function api(path, method = "GET", data, extra = {}) {
   const headers = {...extra};
-  if (bearer) headers.Authorization = "Bearer " + bearer;
+  if (bearer && !headers.Authorization) headers.Authorization = "Bearer " + bearer;
   if (data !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(path, {method, headers, body:JSON.stringify(data), cache:"no-store", redirect:"error"});
   if (res.status === 204) return null;
@@ -85,18 +85,28 @@ async function loadTeams() {
   options("filterTeam", [["","All teams"], ...items]);
   for (const select of ["memberTeam","shareTeam"]) options(select, items);
 }
-async function signIn(token) {
+async function signIn(email, token) {
+  let identity;
+  try {
+    identity = await api("/me", "GET", undefined, {
+      Authorization: "Bearer " + token,
+      "X-Expected-Email": email.trim(),
+    });
+  } catch (e) {
+    if (e.status !== 401) throw e;
+    $("credential").value = "";
+    throw Error("The email address and access credential do not match. Check both and try again.");
+  }
   bearer = token;
-  try { me = await api("/me"); }
-  catch (e) { bearer = null; throw e; }
-  $("credential").value = "";
+  me = identity;
+  $("loginForm").reset();
   $("who").textContent = me.email;
   show("navigation", true); show("toAdmin", me.admin); show("account",true);
   screen("notebook");
   detail(null);
   await loadTeams(); await list();
 }
-submit("loginForm", () => signIn($("credential").value.trim()));
+submit("loginForm", () => signIn($("loginEmail").value, $("credential").value.trim()));
 submit("setupForm", async () => {
   const email = $("firstEmail").value;
   const result = await api("/setup","POST",{domain:$("domain").value,email},
@@ -104,7 +114,7 @@ submit("setupForm", async () => {
   $("setupForm").reset();
   show("setupForm",false); show("loginForm",true);
   issue(email,result.credential);
-  await signIn(result.credential);
+  await signIn(email, result.credential);
 });
 function dirty() {
   return editing && ($("title").value !== editing.title || $("content").value !== editing.content);

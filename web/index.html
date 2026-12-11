@@ -12,8 +12,9 @@
 <label>Administrator email<input id="firstEmail" type="email" required autocomplete="email"></label>
 <label id="codeLabel">Local setup code<input id="setupCode" type="password" autocomplete="off"><small>See the setup-code file beside your database.</small></label>
 <button class="primary">Create workspace</button></form>
-<form id="loginForm" hidden><h1>Open your notebook</h1><p>Sign in with the credential issued by your administrator.</p>
-<label>Access credential<input id="credential" type="password" required autocomplete="current-password" spellcheck="false"></label>
+<form id="loginForm" method="post" hidden><h1>Open your notebook</h1><p>Sign in with the credential issued by your administrator.</p>
+<label>Email address<input id="loginEmail" name="email" type="email" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label>Access credential<input id="credential" name="credential" type="password" required autocomplete="current-password" spellcheck="false"></label>
 <button class="primary">Sign in</button></form></section>
 
 <section id="notebook" class="notebook" hidden><aside id="library">
@@ -38,7 +39,7 @@
 <section id="admin" class="management" hidden><h1>Administration</h1><div class="adminGrid">
 <section class="panel"><h2>Users</h2><form id="userForm"><label>Email<input id="userEmail" type="email" required></label>
 <label class="check"><input id="makeAdmin" type="checkbox">Administrator</label><button class="primary">Provision user</button></form>
-<hr><label>Provisioned user<select id="userSelect"></select></label><div class="pager"><button id="usersPrev">Previous</button><button id="usersNext">Next</button></div>
+<hr><label>User to manage<select id="userSelect"></select></label><div class="pager"><button id="usersPrev">Previous</button><button id="usersNext">Next</button></div>
 <button id="rotate">Rotate credential</button></section>
 <section class="panel"><h2>Teams</h2><form id="teamForm"><label>Team name<input id="teamName" required></label><button>Create team</button></form>
 <hr><h2>Memberships</h2><p id="memberOf"></p><label>Team<select id="memberTeam"></select></label>

@@ -160,6 +160,17 @@ func writeError(w http.ResponseWriter, err error) {
 }
 
 func (a *API) me(w http.ResponseWriter, r *http.Request, u Identity) error {
+	// The browser names its intended account before accepting this credential.
+	if expected := r.Header.Values("X-Expected-Email"); len(expected) != 0 {
+		if len(expected) != 1 {
+			return errAuth
+		}
+		_, domain, _ := strings.Cut(u.Email, "@")
+		id, err := identity(domain, expected[0])
+		if err != nil || id != u.ID {
+			return errAuth
+		}
+	}
 	teams, err := a.s.teams(r.Context(), &u.ID)
 	if err != nil {
 		return err
