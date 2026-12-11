@@ -155,6 +155,7 @@ def exercise(executable):
         port_file = profile / "DevToolsActivePort"
         port = wait(port_file.read_text, "Chrome to start").splitlines()[0]
         admin = Browser(stack, debug_port=port)
+        driver(admin.path + "/window/rect", "POST", {"width": 1280, "height": 960})
         admin.ready("#firstEmail")
         base = admin.js("return location.origin") + "/"
         assert base.startswith("http://127.0.0.1:") and admin.js("return document.querySelector('#codeLabel').hidden")
@@ -190,6 +191,10 @@ def exercise(executable):
         assert admin.js("return document.documentElement.scrollWidth <= window.innerWidth")
         admin.screenshot("user-mobile.png")
         driver(admin.path + "/window/rect", "POST", {"width": 1280, "height": 960})
+        admin.click("#rotate")
+        assert "bob@example.org" in driver(admin.path + "/alert/text")
+        driver(admin.path + "/alert/accept", "POST", {})
+        keys["bob"] = admin.issued()
         print("Administrator provisioned two users and assigned Bob to Writing.", flush=True)
 
         alice, bob = (Browser(stack, base) for _ in range(2))
