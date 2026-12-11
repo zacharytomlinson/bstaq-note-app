@@ -12,14 +12,18 @@ From a source checkout, `go run .` at the repository root starts the same app wi
 
 ## Design choices
 
-**Embedded storage.** For a few teams, running a separate database server adds an installation and maintenance burden. SQLite gives us foreign keys and transactions in a local file. GORM handles routine queries, and a pure-Go driver keeps the binary self-contained. The cost of using one connection is that a slow query can hold up other requests.
+**Storage and delivery.** I first considered a key-value store because the body of a note is just text. The harder query was “Which notes can this user see, in chronological order?” That depends on ownership, team memberships, and sharing permissions. A relational database made that query straightforward and let me check permissions and update a note in one transaction. I chose SQLite to keep deployment to one executable and a local file, with GORM for routine queries. Embedding the browser client meant the same download also gave people a usable notebook.
 
-**Personal ownership.** Copying a note into each team would leave several documents to keep in sync. A share points to the original, so the owner can revoke one team’s access while others keep working. Shared reads and writes cost a lookup against current memberships and grants. Administrators follow the same note-access rules as everyone else.
+**Ownership and access.** The brief left ownership open. I considered team-owned notes, but wanted someone to be able to write before joining a team and keep the note after leaving one. I chose individual ownership with a separate grant for each team. The owner can give one team read access and another edit access to the same note. The cost is that the backend has to evaluate the grants against current memberships on every shared read or edit.
 
-**Exclusive editing.** Optimistic version checks could let two people finish writing before one discovers a conflict. A lease tells the second editor to wait up front. The first gets the current text on acquisition, and each save checks permission, token and expiry in one transaction. Readers can continue throughout. If the editor disappears, other writers have to wait for expiry.
+**Concurrent editing.** I considered revision counters and optimistic writes. A second writer could spend ten minutes on a draft before discovering a conflict at save time. I chose an exclusive lease so they find out as soon as they try to edit. Acquisition is atomic and returns the current text. The lease survives a restart, expires if the editor disappears, and gets a fresh token on each acquisition so a delayed save from an earlier session can’t overwrite the note. The tradeoff is that even two edits to different paragraphs have to take turns.
 
-## Limits and next steps
+## What I’d change with more time
 
-Everyone connects to one instance. The service keeps only the current text, and reloading a tab discards its unsaved draft. With more time, I’d prioritize a backup-and-restore drill and draft recovery. I’d add organizational sign-in if managing credentials became a burden, and measure database wait times under a representative workload before changing the storage model.
+I’d start with the editing session. Today the user has to renew the lease manually, and a failed save leaves the draft in the open tab. I’d renew the lease while the user is actively editing and let them recover their draft after expiry or reload.
+
+I’d add a backup-and-restore procedure, exercise the releases on Windows and macOS, and measure database wait times with several teams working at once. I’d keep the embedded client and one shared database until those measurements or a concrete client requirement justified changing them.
+
+I’d stop asking administrators to issue and distribute long-lived bearer credentials by hand. Using the organization’s identity provider would let people sign in with an existing account while the notes service continued to enforce ownership and team grants.
 
 [API, CLI, and curl walkthrough](docs/api.md) · [Deployment and upgrades](docs/deployment.md) · [Verification and platform support](docs/verification.md)
