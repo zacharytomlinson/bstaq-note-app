@@ -123,16 +123,12 @@ func openStore(ctx context.Context, path, domain string, lease time.Duration) (*
 	if err = f.Close(); err != nil {
 		return nil, err
 	}
-	// A slash before a Windows drive letter gives SQLite an absolute file URI.
-	p := filepath.ToSlash(path)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	u := url.URL{Scheme: "file", Path: p}
+	// Keep Windows drive letters in the SQLite filename and escape URI delimiters.
+	filename := url.URL{Path: filepath.ToSlash(path)}
 	q := url.Values{"_pragma": {"busy_timeout(3000)", "foreign_keys(1)"}, "_txlock": {"immediate"},
 		"_timefmt": {"2006-01-02T15:04:05.000000000Z07:00"}}
-	u.RawQuery = q.Encode()
-	db, err := gorm.Open(gormlite.Open(u.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	dsn := "file:" + filename.EscapedPath() + "?" + q.Encode()
+	db, err := gorm.Open(gormlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		return nil, err
 	}
